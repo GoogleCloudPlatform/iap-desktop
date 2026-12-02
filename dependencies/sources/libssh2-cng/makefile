@@ -95,7 +95,7 @@ $(MAKEDIR)\obj\$(CMAKE_BUILDDIR)\src\$(CMAKE_CONFIGURATION)\libssh2.dll: $(MAKED
 		-replace 'LIBSSH2_VERSION_PATCH','$(TAG)' | \
 		Out-File src\libssh2.rc -Encoding ascii"
 	powershell -Command "(Get-Content include\libssh2.h) \
-		-replace '2_DEV','$(TAG)' | \
+		-replace '[0-9]+_DEV','$(TAG)' | \
 		Out-File include\libssh2.h -Encoding ascii"
 	
 	$(CMAKE) \
