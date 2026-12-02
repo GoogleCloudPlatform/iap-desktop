@@ -22,9 +22,9 @@ CONFIGURATION = Release
 PLATFORM = x86
 
 # The tag should be increased whenever one of the dependencies is changed
-TAG = 105
+TAG = 106
 
-# post-1.11.1
+# 1.11.2 (pre-release)
 LIBSSH2_REF = 232c9516fff9758427eb79861b51a6e3fde56d6d
 LIBSSH2_URL = https://github.com/libssh2/libssh2.git
 
@@ -95,7 +95,7 @@ $(MAKEDIR)\obj\$(CMAKE_BUILDDIR)\src\$(CMAKE_CONFIGURATION)\libssh2.dll: $(MAKED
 		-replace 'LIBSSH2_VERSION_PATCH','$(TAG)' | \
 		Out-File src\libssh2.rc -Encoding ascii"
 	powershell -Command "(Get-Content include\libssh2.h) \
-		-replace '1_DEV','$(TAG)' | \
+		-replace '[0-9]+_DEV','$(TAG)' | \
 		Out-File include\libssh2.h -Encoding ascii"
 	
 	$(CMAKE) \
