@@ -22,10 +22,10 @@ CONFIGURATION = Release
 PLATFORM = x86
 
 # The tag should be increased whenever one of the dependencies is changed
-TAG = 104
+TAG = 105
 
-# tags/libssh2-1.11.1
-LIBSSH2_REF = a312b43325e3383c865a87bb1d26cb52e3292641
+# post-1.11.1
+LIBSSH2_REF = 232c9516fff9758427eb79861b51a6e3fde56d6d
 LIBSSH2_URL = https://github.com/libssh2/libssh2.git
 
 LIBSSH2_VERSION = 1.11.$(TAG)
