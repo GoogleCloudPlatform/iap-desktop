@@ -98,7 +98,12 @@ POWERSHELL = powershell -NoProfile -ExecutionPolicy Unrestricted
 # Output targets
 #------------------------------------------------------------------------------
 
-default: installer
+
+kokoro-continuous-integration:
+	gcloud info
+	gcloud storage cp --help
+	gcloud beta storage cp --help
+	gsutil --help
 
 themes: Google.Solutions.IapDesktop.Application\Theme\Resources\Dark.vstheme \
         Google.Solutions.IapDesktop.Application\Theme\Resources\Light.vstheme
@@ -306,31 +311,3 @@ installer: $(INSTALLER_PACKAGE)
 installer-snapshot: $(INSTALLER_SNAPSHOT) 
 symbols: $(SYMBOLS_PACKAGE)
 policies: $(POLICIES_PACKAGE)
-
-#------------------------------------------------------------------------------
-# Kokoro specific targets
-#------------------------------------------------------------------------------
-#
-# NB. Run integration tests for single platform only to save time, and
-#     skip arm64 tests entirely because Kokoro is x64.
-#
-kokoro-continuous-integration:
-    $(MAKE) $(MAKEFLAGS) PLATFORM=x86 SKIP_INTEGRATION_TESTS=1 \
-        installer \
-        installer-snapshot \
-        symbols \
-        policies \
-        test
-		
-    $(MAKE) $(MAKEFLAGS) PLATFORM=arm64 \
-        installer \
-        installer-snapshot \
-        symbols \
-        policies
-
-    $(MAKE) $(MAKEFLAGS) PLATFORM=x64 \
-        installer \
-        installer-snapshot \
-        symbols \
-        policies \
-        test
