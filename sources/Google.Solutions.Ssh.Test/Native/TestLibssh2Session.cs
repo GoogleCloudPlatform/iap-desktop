@@ -114,7 +114,7 @@ namespace Google.Solutions.Ssh.Test.Native
                 catch (Libssh2Exception e)
                 {
                     Assert.That(
-                        e.Message, Is.EqualTo("Unknown method type"));
+                        e.Message, Is.EqualTo("Unrecognized method type"));
                     Assert.That(e.ErrorCode, Is.EqualTo(LIBSSH2_ERROR.METHOD_NOT_SUPPORTED));
                 }
             }
@@ -150,9 +150,12 @@ namespace Google.Solutions.Ssh.Test.Native
                 Assert.That(algorithms, Has.Member("ecdh-sha2-nistp521"));
 
                 Assert.That(algorithms, Has.Member("diffie-hellman-group-exchange-sha256"));
-                Assert.That(algorithms, Has.Member("diffie-hellman-group-exchange-sha1"));
-                Assert.That(algorithms, Has.Member("diffie-hellman-group14-sha1"));
-                Assert.That(algorithms, Has.Member("diffie-hellman-group1-sha1"));
+                Assert.That(algorithms, Has.Member("diffie-hellman-group14-sha256"));
+
+                // DH with SHA-1 is disabled as of libssh2 1.11.2.
+                Assert.That(algorithms, Does.Not.Contain("diffie-hellman-group-exchange-sha1"));
+                Assert.That(algorithms, Does.Not.Contain("diffie-hellman-group14-sha1"));
+                Assert.That(algorithms, Does.Not.Contain("diffie-hellman-group1-sha1"));
             }
         }
 
@@ -169,9 +172,11 @@ namespace Google.Solutions.Ssh.Test.Native
                 Assert.That(algorithms, Has.Member("ecdsa-sha2-nistp384"));
                 Assert.That(algorithms, Has.Member("ecdsa-sha2-nistp521"));
 
-                Assert.That(algorithms, Has.Member("ssh-rsa"));
                 Assert.That(algorithms, Has.Member("rsa-sha2-256"));
                 Assert.That(algorithms, Has.Member("rsa-sha2-512"));
+
+                // ssh-rsa is disabled as of libssh2 1.11.2.
+                Assert.That(algorithms, Does.Not.Contain("ssh-rsa"));
             }
         }
 
@@ -254,7 +259,7 @@ namespace Google.Solutions.Ssh.Test.Native
 
             using (var session = CreateSession())
             {
-                var methods = new[] { "diffie-hellman-group-exchange-sha1" };
+                var methods = new[] { "diffie-hellman-group14-sha256" };
                 session.SetPreferredMethods(
                     LIBSSH2_METHOD.KEX,
                     methods);
