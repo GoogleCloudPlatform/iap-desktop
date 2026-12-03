@@ -31,7 +31,7 @@
     <PackageVersion Include="Google.Apis.Logging.v2" Version="1.78.0.4271" />
     <PackageVersion Include="Google.Solutions.IcuShim" Version="1.21.3231.3" />
     <PackageVersion Include="Google.Solutions.ThirdParty.DockPanelSuite" Version="3.0.6.11" />
-    <PackageVersion Include="Google.Solutions.ThirdParty.Libssh2.Cng" Version="1.11.104" />
+    <PackageVersion Include="Google.Solutions.ThirdParty.Libssh2.Cng" Version="1.11.106" />
     <PackageVersion Include="Google.Solutions.ThirdParty.Terminal" Version="1.21.3231.3" />
     <PackageVersion Include="Google.Solutions.Tsc" Version="9.0.0.1" />
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
