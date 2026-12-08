@@ -1,6 +1,17 @@
 #  Troubleshooting sign-in issues
 
-## :material-message-alert:  "Access blocked: Authorization Error"
+## :material-message-alert: "PKCE code challenge is required"
+
+**Symptom**: You've configured IAP Desktop to use workforce identity federation, but the sign-in fails with 
+the error `PKCE code challenge is required when PKCE is enforced for the client`.
+
+This error indicates that you're using an outdated version of IAP Desktop. Older versions of IAP Desktop
+did not use [PKCE :octicons-link-external-16:](https://oauth.net/2/pkce/) for workforce identity sign-ins.
+As of December 2026, workforce identity federation no longer allows sign-ins that don't use PKCE.
+
+To resolve this error, [update to the latest version of IAP Desktop](https://github.com/GoogleCloudPlatform/iap-desktop/releases/latest).
+
+## :material-message-alert: "Access blocked: Authorization Error"
 
 **Symptom**: Signing in to IAP Desktop fails with the error message "Access blocked: Authorization Error"
 and an error code `admin_policy_enforced`.
