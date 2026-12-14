@@ -115,12 +115,12 @@ namespace Google.Solutions.Ssh.Native
                 if (secondsTillNextKeepalive > 0)
                 {
                     this.nextKeepaliveDueTime =
-                        this.nextKeepaliveDueTime.AddSeconds(secondsTillNextKeepalive);
+                        DateTime.Now.AddSeconds(secondsTillNextKeepalive);
                 }
                 else
                 {
                     this.nextKeepaliveDueTime =
-                        this.nextKeepaliveDueTime.Add(DefaultKeepaliveInterval);
+                        DateTime.Now.Add(DefaultKeepaliveInterval);
                 }
             }
         }
