@@ -38,6 +38,8 @@ namespace Google.Solutions.Ssh.Native
     internal class Libssh2ConnectedSession : IDisposable
     {
         internal const int KeyboardInteractiveRetries = 3;
+        private static readonly TimeSpan DefaultKeepaliveInterval
+            = TimeSpan.FromMinutes(1);
 
         // NB. This object does not own this handle and should not dispose it.
         private readonly Libssh2Session session;
@@ -110,9 +112,16 @@ namespace Google.Solutions.Ssh.Native
                     throw this.session.CreateException(result);
                 }
 
-                Debug.Assert(secondsTillNextKeepalive > 0);
-                this.nextKeepaliveDueTime =
-                    this.nextKeepaliveDueTime.AddSeconds(secondsTillNextKeepalive);
+                if (secondsTillNextKeepalive > 0)
+                {
+                    this.nextKeepaliveDueTime =
+                        DateTime.Now.AddSeconds(secondsTillNextKeepalive);
+                }
+                else
+                {
+                    this.nextKeepaliveDueTime =
+                        DateTime.Now.Add(DefaultKeepaliveInterval);
+                }
             }
         }
 
