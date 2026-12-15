@@ -108,6 +108,12 @@ namespace Google.Solutions.IapDesktop.Application.Host
                     MutexRights.Synchronize | MutexRights.Modify,
                     AccessControlType.Allow));
 
+            //
+            // Once we've attempted an invocation, it's risky to call
+            // HandleFirstInvocation again because the application may be
+            // in an half-initialized state.
+            //
+            var invocationAttempted = false;
             try
             {
                 using (var mutex = new Mutex(
@@ -130,6 +136,7 @@ namespace Google.Solutions.IapDesktop.Application.Host
                                 TaskCreationOptions.LongRunning);
 
                             // Run main invocation in foreground and wait for it to finish.
+                            invocationAttempted = true;
                             var result = HandleFirstInvocation(args);
 
                             // Stop the server.
@@ -160,12 +167,14 @@ namespace Google.Solutions.IapDesktop.Application.Host
                             //
                             // Ignore and start a new instance.
                             //
+                            invocationAttempted = true;
                             return HandleFirstInvocation(args);
                         }
                     }
                 }
             }
             catch (IOException e)
+            when (!invocationAttempted)
             {
                 ApplicationTraceSource.Log.TraceError(
                     "Singleton: Failed to communicate with mutex owner ({0})",
@@ -177,6 +186,7 @@ namespace Google.Solutions.IapDesktop.Application.Host
                 return HandleFirstInvocation(args);
             }
             catch (UnauthorizedAccessException)
+            when (!invocationAttempted)
             {
                 ApplicationTraceSource.Log.TraceError(
                     "Singleton: Failed to access mutex");
@@ -184,7 +194,7 @@ namespace Google.Solutions.IapDesktop.Application.Host
                 //
                 // Failed to access mutex. Most likely, that's because the Mutex
                 // has been created at a different integrity level (for ex, the first
-                // process was launched elevated, but this process is non-elevared).
+                // process was launched elevated, but this process is non-elevated).
                 //
                 // Ignore the existing instance and start a new instance.
                 //

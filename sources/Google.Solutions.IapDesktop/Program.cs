@@ -867,7 +867,7 @@ namespace Google.Solutions.IapDesktop
                     //
                     // Incorporate the profile name (if provided) into the
                     // name of the singleton app so that instances can 
-                    // coexist if thex use different profiles.
+                    // coexist if they use different profiles.
                     //
                     appName += $"_{options.Profile}";
                 }
