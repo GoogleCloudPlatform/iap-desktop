@@ -92,11 +92,8 @@ namespace Google.Solutions.Iap.Net
             //
             return caughtEx
                 .FlattenInnerExceptions()
-                .Any(ex =>
-                    (ex is SocketException socketException &&
-                        errors.Contains(socketException.SocketErrorCode)) ||
-                    (ex is WebSocketException webSocketException &&
-                        errors.Contains((SocketError)webSocketException.NativeErrorCode)));
+                .OfType<SocketException>()
+                .Any(ex => errors.Contains(ex.SocketErrorCode));
         }
 
         private static bool IsWebSocketError(

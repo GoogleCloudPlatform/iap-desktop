@@ -476,31 +476,6 @@ namespace Google.Solutions.Iap.Test.Net
         }
 
         [Test]
-        public async Task Read_WhenWebSocketExceptionHasNativeSocketError_ThenThrowsClosedByServerException(
-            [Values(
-                SocketError.ConnectionAborted,
-                SocketError.ConnectionReset,
-                SocketError.NetworkReset,
-                SocketError.TimedOut)] SocketError socketError)
-        {
-            var socket = new FakeWebSocket()
-            {
-                OnReceive = _ => throw new WebSocketException((int)socketError, "native error")
-            };
-
-            using (var clientStream = new WebSocketStream(socket))
-            {
-                var buffer = new byte[16];
-                var exception = await ExceptionAssert
-                    .ThrowsAsync<WebSocketStreamClosedByServerException>(() => clientStream
-                        .ReadAsync(buffer, 0, buffer.Length, CancellationToken.None))
-                    .ConfigureAwait(false);
-
-                Assert.That(exception.CloseStatus, Is.EqualTo((WebSocketCloseStatus)1006));
-            }
-        }
-
-        [Test]
         public async Task Read_WhenSocketResetNestedInAggregateException_ThenThrowsClosedByServerException()
         {
             var socket = new FakeWebSocket()
