@@ -128,28 +128,6 @@ namespace Google.Solutions.Common.Util
             return e.Is<COMException>() || e.Is<InvalidComObjectException>();
         }
 
-        private static void FlattenInnerExceptions(
-            Exception e,
-            IList<Exception> flattened)
-        {
-            flattened.Add(e);
-
-            if (e is AggregateException aggregate)
-            {
-                foreach (var inner in aggregate.InnerExceptions)
-                {
-                    if (inner != null)
-                    {
-                        FlattenInnerExceptions(inner, flattened);
-                    }
-                }
-            }
-            else if (e.InnerException != null)
-            {
-                FlattenInnerExceptions(e.InnerException, flattened);
-            }
-        }
-
         /// <summary>
         /// Return the exception and all nested inner exceptions as a flat list.
         /// </summary>
@@ -158,8 +136,28 @@ namespace Google.Solutions.Common.Util
             e.ExpectNotNull(nameof(e));
 
             var flattened = new List<Exception>();
-            FlattenInnerExceptions(e, flattened);
+            flatten(e, flattened);
             return flattened;
+
+            void flatten(Exception e, IList<Exception> flattened)
+            {
+                flattened.Add(e);
+
+                if (e is AggregateException aggregate)
+                {
+                    foreach (var inner in aggregate.InnerExceptions)
+                    {
+                        if (inner != null)
+                        {
+                            flatten(inner, flattened);
+                        }
+                    }
+                }
+                else if (e.InnerException != null)
+                {
+                    flatten(e.InnerException, flattened);
+                }
+            }
         }
 
         /// <summary>
