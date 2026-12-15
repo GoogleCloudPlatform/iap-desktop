@@ -132,8 +132,25 @@ namespace Google.Solutions.IapDesktop.Application.Windows
                 switch (m.Id())
                 {
                     case WindowMessage.WM_CLOSE:
+                        var wasClosing = this.closeMessageReceived;
                         this.closeMessageReceived = true;
-                        break;
+                        try
+                        {
+                            base.WndProc(ref m);
+                        }
+                        finally
+                        {
+                            //
+                            // Close was cancelled. Restore state so that
+                            // subsequent docking operations aren't impacted.
+                            //
+                            if (!this.IsClosed && !this.Disposing && !this.IsDisposed)
+                            {
+                                this.closeMessageReceived = wasClosing;
+                            }
+                        }
+
+                        return;
 
                     case WindowMessage.WM_DESTROY:
                         if (!this.closeMessageReceived)
