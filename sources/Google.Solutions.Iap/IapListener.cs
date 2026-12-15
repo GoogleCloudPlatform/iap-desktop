@@ -104,6 +104,124 @@ namespace Google.Solutions.Iap
             }
         }
 
+        /// <summary>
+        /// Relay all received by one stream to another stream.
+        /// </summary>
+        internal static Task RelayAsync(
+            INetworkStream readStream,
+            INetworkStream writeStream,
+            int bufferSize,
+            CancellationToken token)
+        {
+            return Task.Run(async () =>
+            {
+                var buffer = new byte[bufferSize];
+
+                while (true)
+                {
+                    token.ThrowIfCancellationRequested();
+
+                    try
+                    {
+                        IapTraceSource.Log.TraceVerbose(
+                            "NetworkStream [{0} > {1}]: Reading...",
+                            readStream,
+                            writeStream);
+
+                        var bytesRead = await readStream
+                            .ReadAsync(
+                                buffer,
+                                0,
+                                buffer.Length,
+                                token)
+                            .ConfigureAwait(false);
+
+                        if (bytesRead > 0)
+                        {
+                            IapTraceSource.Log.TraceVerbose(
+                                "NetworkStream [{0} > {1}]: Relaying {2} bytes",
+                                readStream,
+                                writeStream,
+                                bytesRead);
+
+                            await writeStream
+                                .WriteAsync(buffer, 0, bytesRead, token)
+                                .ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            IapTraceSource.Log.TraceVerbose(
+                                "NetworkStream [{0} > {1}]: gracefully closed connection",
+                                readStream,
+                                writeStream);
+
+                            //
+                            // Close the write stream to prevent leaving the connection
+                            // in a half-open state.
+                            //
+                            await writeStream
+                                .CloseAsync(token)
+                                .ConfigureAwait(false);
+
+                            break;
+                        }
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception e)
+                    {
+                        var isExpected = e is NetworkStreamClosedException;
+                        if (isExpected)
+                        {
+                            IapTraceSource.Log.TraceWarning(
+                                "NetworkStream [{0} > {1}]: forcefully closed connection: {2}",
+                                readStream,
+                                writeStream,
+                                e.Message);
+                        }
+                        else
+                        {
+                            IapTraceSource.Log.TraceWarning(
+                                "NetworkStream [{0} > {1}]: Caught unhandled exception: {2}",
+                                readStream,
+                                writeStream,
+                                e);
+                        }
+
+                        //
+                        // Close the write stream to prevent leaving the connection
+                        // in a half-open state.
+                        //
+                        if (!token.IsCancellationRequested)
+                        {
+                            try
+                            {
+                                await writeStream
+                                    .CloseAsync(token)
+                                    .ConfigureAwait(false);
+                            }
+                            catch (Exception closeException)
+                            {
+                                IapTraceSource.Log.TraceVerbose(
+                                    "NetworkStream [{0} > {1}]: Closing write stream failed: {2}",
+                                    readStream,
+                                    writeStream,
+                                    closeException);
+                            }
+                        }
+
+                        if (isExpected)
+                        {
+                            break;
+                        }
+
+                        throw;
+                    }
+                }
+            });
+        }
 
         private void RunListenerLoopAsync(CancellationToken token)
         {
@@ -140,12 +258,19 @@ namespace Google.Solutions.Iap
                         OnClientConnected(clientStream.ToString());
                         this.ClientsAccepted++;
 
+                        //
+                        // NB. Dispose streams only after both directions have exited.
+                        //     When an error occurs, RelayAsync automatically closes
+                        //     the opposing stream.
+                        //
                         _ = Task.WhenAll(
-                                clientStream.RelayToAsync(
+                                RelayAsync(
+                                    clientStream,
                                     serverStream,
                                     SshRelayStream.MaxWriteSize,
                                     token),
-                                serverStream.RelayToAsync(
+                                RelayAsync(
+                                    serverStream,
                                     clientStream,
                                     SshRelayStream.MinReadSize,
                                     token))
@@ -168,7 +293,9 @@ namespace Google.Solutions.Iap
                     catch (SocketException e)
                     when (e.SocketErrorCode == SocketError.Interrupted)
                     {
+                        //
                         // Operation cancelled, terminate gracefully.
+                        //
                         break;
                     }
                 }
