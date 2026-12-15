@@ -32,14 +32,19 @@ using Google.Solutions.Testing.Apis.Platform;
 using Moq;
 using NUnit.Framework;
 using System;
+using System.Threading;
+using System.Windows.Forms;
 
 namespace Google.Solutions.IapDesktop.Extensions.Session.Test.ToolWindows.Session
 {
     [TestFixture]
+    [Apartment(ApartmentState.STA)]
     public class TestClientViewBase
     {
         private class SampleClient : ClientBase
         {
+            public bool CancelClose { get; set; } = false;
+
             public override void Connect()
             {
                 OnAfterConnect();
@@ -62,6 +67,18 @@ namespace Google.Solutions.IapDesktop.Extensions.Session.Test.ToolWindows.Sessio
             public void CloseConnection(RdpClient.DisconnectReason reason)
             {
                 OnConnectionClosed(reason);
+            }
+
+            protected override void OnFormClosing(
+                object sender,
+                FormClosingEventArgs args)
+            {
+                base.OnFormClosing(sender, args);
+
+                if (this.CancelClose)
+                {
+                    args.Cancel = true;
+                }
             }
         }
 
@@ -223,6 +240,52 @@ namespace Google.Solutions.IapDesktop.Extensions.Session.Test.ToolWindows.Sessio
             eventQueue.Verify(
                 q => q.PublishAsync(It.IsAny<SessionAbortedEvent>()),
                 Times.Once);
+        }
+
+        //----------------------------------------------------------------------
+        // Closing.
+        //----------------------------------------------------------------------
+
+        [Test]
+        public void Close_WhenCancelledByClient_ThenRemainsOpenAndNotClosing()
+        {
+            var eventQueue = new Mock<IEventQueue>();
+
+            using (var view = new SampleSessionView(
+                eventQueue.Object,
+                new Mock<IExceptionDialog>().Object))
+            {
+                view.Connect();
+                view.Show();
+                view.Client.CancelClose = true;
+
+                try
+                {
+                    view.Close();
+
+                    Assert.That(view.IsClosing, Is.False);
+                    Assert.That(view.IsClosed, Is.False);
+                    Assert.That(view.IsDisposed, Is.False);
+
+                    eventQueue.Verify(
+                        q => q.PublishAsync(It.IsAny<SessionEndedEvent>()),
+                        Times.Never);
+                }
+                finally
+                {
+                    view.Client.CancelClose = false;
+                }
+
+                view.Close();
+
+                Assert.That(view.IsClosing, Is.True);
+                Assert.That(view.IsClosed, Is.True);
+                Assert.That(view.IsDisposed, Is.True);
+
+                eventQueue.Verify(
+                    q => q.PublishAsync(It.IsAny<SessionEndedEvent>()),
+                    Times.Once);
+            }
         }
     }
 }

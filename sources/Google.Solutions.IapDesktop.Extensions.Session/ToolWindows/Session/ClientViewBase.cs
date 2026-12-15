@@ -161,6 +161,11 @@ namespace Google.Solutions.IapDesktop.Extensions.Session.ToolWindows.Session
         {
             base.OnFormClosing(e);
 
+            if (e.Cancel)
+            {
+                return;
+            }
+
             //
             // Mark this pane as being in closing state even though it is still
             // visible at this point. The flag ensures that this pane is
