@@ -132,13 +132,6 @@ namespace Google.Solutions.IapDesktop.Application.Windows
                 switch (m.Id())
                 {
                     case WindowMessage.WM_CLOSE:
-                        //
-                        // Only suppress OnDockBegin for a WM_DESTROY triggered
-                        // while processing this WM_CLOSE. If closing is
-                        // cancelled (e.g., via FormClosing), ignored, or
-                        // aborted by an exception, future docking operations
-                        // must still rescue child controls.
-                        //
                         var wasClosing = this.closeMessageReceived;
                         this.closeMessageReceived = true;
                         try
@@ -147,6 +140,10 @@ namespace Google.Solutions.IapDesktop.Application.Windows
                         }
                         finally
                         {
+                            //
+                            // Close was cancelled. Restore state so that
+                            // subsequent docking operations aren't impacted.
+                            //
                             if (!this.IsClosed && !this.Disposing && !this.IsDisposed)
                             {
                                 this.closeMessageReceived = wasClosing;

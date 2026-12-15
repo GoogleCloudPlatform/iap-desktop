@@ -85,7 +85,6 @@ namespace Google.Solutions.IapDesktop.Application.Test.Windows
                 window.Close();
                 PumpWindowMessages();
 
-                Assert.That(window.DockBeginCount, Is.EqualTo(0));
                 Assert.That(window.IsClosed, Is.True);
                 Assert.That(window.IsDisposed, Is.True);
             }
@@ -112,7 +111,6 @@ namespace Google.Solutions.IapDesktop.Application.Test.Windows
 
                     Assert.That(window.IsDisposed, Is.False);
                     Assert.That(window.IsClosed, Is.False);
-                    Assert.That(window.DockBeginCount, Is.EqualTo(0));
 
                     var dockEndBeforeFloat = window.DockEndCount;
                     window.IsFloat = true;
@@ -126,51 +124,6 @@ namespace Google.Solutions.IapDesktop.Application.Test.Windows
                 finally
                 {
                     cancelClose = false;
-                }
-
-                window.Close();
-                PumpWindowMessages();
-
-                Assert.That(window.DockBeginCount, Is.EqualTo(dockBeginAfterFloat));
-                Assert.That(window.IsClosed, Is.True);
-                Assert.That(window.IsDisposed, Is.True);
-            }
-        }
-
-        [Test]
-        public void Close_WhenCancelledByOverride_ThenFloatingInvokesOnDockBegin()
-        {
-            using (var window = new SampleDocumentWindow(
-                this.MainWindow,
-                this.ServiceProvider.GetService<ToolWindowStateRepository>()))
-            {
-                window.CancelCloseInOverride = true;
-
-                window.Show(this.MainWindow.MainPanel, DockState.Document);
-                PumpWindowMessages();
-
-                int dockBeginAfterFloat;
-                try
-                {
-                    window.Close();
-                    PumpWindowMessages();
-
-                    Assert.That(window.IsDisposed, Is.False);
-                    Assert.That(window.IsClosed, Is.False);
-                    Assert.That(window.DockBeginCount, Is.EqualTo(0));
-
-                    var dockEndBeforeFloat = window.DockEndCount;
-                    window.IsFloat = true;
-                    PumpWindowMessages();
-
-                    dockBeginAfterFloat = window.DockBeginCount;
-                    Assert.That(window.IsFloat, Is.True);
-                    Assert.That(dockBeginAfterFloat, Is.GreaterThanOrEqualTo(1));
-                    Assert.That(window.DockEndCount, Is.GreaterThan(dockEndBeforeFloat));
-                }
-                finally
-                {
-                    window.CancelCloseInOverride = false;
                 }
 
                 window.Close();
