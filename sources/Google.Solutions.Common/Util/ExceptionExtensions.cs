@@ -21,6 +21,7 @@
 
 using Google.Solutions.Common.Linq;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
@@ -125,6 +126,40 @@ namespace Google.Solutions.Common.Util
         public static bool IsComException(this Exception e)
         {
             return e.Is<COMException>() || e.Is<InvalidComObjectException>();
+        }
+
+        private static void FlattenInnerExceptions(
+            Exception e,
+            IList<Exception> flattened)
+        {
+            flattened.Add(e);
+
+            if (e is AggregateException aggregate)
+            {
+                foreach (var inner in aggregate.InnerExceptions)
+                {
+                    if (inner != null)
+                    {
+                        FlattenInnerExceptions(inner, flattened);
+                    }
+                }
+            }
+            else if (e.InnerException != null)
+            {
+                FlattenInnerExceptions(e.InnerException, flattened);
+            }
+        }
+
+        /// <summary>
+        /// Return the exception and all nested inner exceptions as a flat list.
+        /// </summary>
+        public static IEnumerable<Exception> FlattenInnerExceptions(this Exception e)
+        {
+            e.ExpectNotNull(nameof(e));
+
+            var flattened = new List<Exception>();
+            FlattenInnerExceptions(e, flattened);
+            return flattened;
         }
 
         /// <summary>
