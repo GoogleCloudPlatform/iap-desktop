@@ -22,6 +22,7 @@
 using Google.Solutions.IapDesktop.Application.Host;
 using NUnit.Framework;
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -87,6 +88,30 @@ namespace Google.Solutions.IapDesktop.Application.Test.Host
             protected override int HandleSubsequentInvocation(string[] args)
             {
                 throw new TimeoutException("unresponsive");
+            }
+        }
+
+        private class FailingSingleton : SingletonApplicationBase
+        {
+            public int InvocationCount { get; private set; }
+
+            public FailingSingleton(string name) : base(name)
+            {
+            }
+
+            protected override int HandleFirstInvocation(string[] args)
+            {
+                this.InvocationCount++;
+                throw new IOException("Simulated network/IO error");
+            }
+
+            protected override int HandleSubsequentInvocation(string[] args)
+            {
+                return 0;
+            }
+
+            protected override void HandleSubsequentInvocationException(Exception e)
+            {
             }
         }
 
@@ -194,6 +219,15 @@ namespace Google.Solutions.IapDesktop.Application.Test.Host
 
             first.Quit();
             second.Quit();
+        }
+
+        [Test]
+        public void Run_WhenFirstInvocationThrowsException_ThenExceptionPropagatesAndNoRetryIsAttempted()
+        {
+            var app = new FailingSingleton(Guid.NewGuid().ToString());
+
+            Assert.Throws<IOException>(() => app.Run(Array.Empty<string>()));
+            Assert.That(app.InvocationCount, Is.EqualTo(1));
         }
 
         //---------------------------------------------------------------------
