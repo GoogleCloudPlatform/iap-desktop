@@ -36,8 +36,6 @@ namespace Google.Solutions.IapDesktop.Application.Test.Windows
         {
             public int DockBeginCount { get; private set; }
             public int DockEndCount { get; private set; }
-            public bool CancelCloseInOverride { get; set; }
-
             public SampleDocumentWindow(
                 IMainWindow mainWindow,
                 ToolWindowStateRepository stateRepository)
@@ -48,11 +46,6 @@ namespace Google.Solutions.IapDesktop.Application.Test.Windows
             protected override void OnFormClosing(FormClosingEventArgs e)
             {
                 base.OnFormClosing(e);
-
-                if (this.CancelCloseInOverride)
-                {
-                    e.Cancel = true;
-                }
             }
 
             protected override void OnDockBegin()
