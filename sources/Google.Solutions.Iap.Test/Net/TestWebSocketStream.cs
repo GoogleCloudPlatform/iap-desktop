@@ -24,6 +24,8 @@ using Google.Solutions.Iap.Test.Util;
 using Google.Solutions.Testing.Apis;
 using NUnit.Framework;
 using System;
+using System.IO;
+using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Threading;
 using System.Threading.Tasks;
@@ -360,6 +362,270 @@ namespace Google.Solutions.Iap.Test.Net
                             .CloseAsync(CancellationToken.None))
                         .ConfigureAwait(false);
                 }
+            }
+        }
+
+        //---------------------------------------------------------------------
+        // Abnormal disconnects.
+        //---------------------------------------------------------------------
+
+        private sealed class FakeWebSocket : WebSocket
+        {
+            public Func<CancellationToken, Task<WebSocketReceiveResult>>? OnReceive { get; set; }
+            public Func<CancellationToken, Task>? OnSend { get; set; }
+            public Func<CancellationToken, Task>? OnCloseOutput { get; set; }
+
+            public WebSocketState CurrentState { get; set; } = WebSocketState.Open;
+            public override WebSocketCloseStatus? CloseStatus => null;
+            public override string? CloseStatusDescription => null;
+            public override WebSocketState State => this.CurrentState;
+            public override string? SubProtocol => null;
+
+            public override void Abort()
+            {
+                this.CurrentState = WebSocketState.Aborted;
+            }
+
+            public override Task CloseAsync(
+                WebSocketCloseStatus closeStatus,
+                string? statusDescription,
+                CancellationToken cancellationToken)
+            {
+                this.CurrentState = WebSocketState.Closed;
+                return Task.CompletedTask;
+            }
+
+            public override Task CloseOutputAsync(
+                WebSocketCloseStatus closeStatus,
+                string? statusDescription,
+                CancellationToken cancellationToken)
+            {
+                if (this.OnCloseOutput != null)
+                {
+                    return this.OnCloseOutput(cancellationToken);
+                }
+
+                this.CurrentState = WebSocketState.CloseSent;
+                return Task.CompletedTask;
+            }
+
+            public override void Dispose()
+            {
+                this.CurrentState = WebSocketState.Closed;
+            }
+
+            public override Task<WebSocketReceiveResult> ReceiveAsync(
+                ArraySegment<byte> buffer,
+                CancellationToken cancellationToken)
+            {
+                if (this.OnReceive != null)
+                {
+                    return this.OnReceive(cancellationToken);
+                }
+
+                return Task.FromResult(new WebSocketReceiveResult(
+                    0,
+                    WebSocketMessageType.Close,
+                    true,
+                    WebSocketCloseStatus.NormalClosure,
+                    string.Empty));
+            }
+
+            public override Task SendAsync(
+                ArraySegment<byte> buffer,
+                WebSocketMessageType messageType,
+                bool endOfMessage,
+                CancellationToken cancellationToken)
+            {
+                if (this.OnSend != null)
+                {
+                    return this.OnSend(cancellationToken);
+                }
+
+                return Task.CompletedTask;
+            }
+        }
+
+        [Test]
+        public async Task Read_WhenSocketDisconnectsAbnormally_ThenThrowsClosedByServerException(
+            [Values(
+                SocketError.ConnectionAborted,
+                SocketError.ConnectionReset,
+                SocketError.NetworkReset,
+                SocketError.TimedOut)] SocketError socketError)
+        {
+            var innerSocketError = new SocketException((int)socketError);
+            var socket = new FakeWebSocket()
+            {
+                OnReceive = _ => throw new WebSocketException(
+                    (int)socketError,
+                    new IOException("transport failed", innerSocketError))
+            };
+
+            using (var clientStream = new WebSocketStream(socket))
+            {
+                var buffer = new byte[16];
+                var exception = await ExceptionAssert
+                    .ThrowsAsync<WebSocketStreamClosedByServerException>(() => clientStream
+                        .ReadAsync(buffer, 0, buffer.Length, CancellationToken.None))
+                    .ConfigureAwait(false);
+
+                Assert.That(exception.CloseStatus, Is.EqualTo((WebSocketCloseStatus)1006));
+                Assert.That(exception.CloseStatusDescription, Does.Contain(innerSocketError.Message));
+            }
+        }
+
+        [Test]
+        public async Task Read_WhenSocketResetNestedInAggregateException_ThenThrowsClosedByServerException()
+        {
+            var socket = new FakeWebSocket()
+            {
+                OnReceive = _ => throw new AggregateException(
+                    new InvalidOperationException("unrelated"),
+                    new SocketException((int)SocketError.ConnectionReset))
+            };
+
+            using (var clientStream = new WebSocketStream(socket))
+            {
+                var buffer = new byte[16];
+                var exception = await ExceptionAssert
+                    .ThrowsAsync<WebSocketStreamClosedByServerException>(() => clientStream
+                        .ReadAsync(buffer, 0, buffer.Length, CancellationToken.None))
+                    .ConfigureAwait(false);
+
+                Assert.That(exception.CloseStatus, Is.EqualTo((WebSocketCloseStatus)1006));
+            }
+        }
+
+        [Test]
+        public async Task Read_WhenWebSocketFaultsOrAborts_ThenThrowsClosedByServerException(
+            [Values(
+                WebSocketError.ConnectionClosedPrematurely,
+                WebSocketError.Faulted,
+                WebSocketError.InvalidState)] WebSocketError webSocketError)
+        {
+            var socket = new FakeWebSocket();
+            socket.OnReceive = _ =>
+            {
+                if (webSocketError == WebSocketError.InvalidState)
+                {
+                    socket.CurrentState = WebSocketState.Aborted;
+                }
+
+                throw new WebSocketException(webSocketError, "aborted");
+            };
+
+            using (var clientStream = new WebSocketStream(socket))
+            {
+                var buffer = new byte[16];
+                var exception = await ExceptionAssert
+                    .ThrowsAsync<WebSocketStreamClosedByServerException>(() => clientStream
+                        .ReadAsync(buffer, 0, buffer.Length, CancellationToken.None))
+                    .ConfigureAwait(false);
+
+                Assert.That(exception.CloseStatus, Is.EqualTo((WebSocketCloseStatus)1006));
+            }
+        }
+
+        [Test]
+        public async Task Read_WhenInvalidStateAndNotAborted_ThenRethrowsWebSocketException()
+        {
+            var socket = new FakeWebSocket();
+            socket.OnReceive = _ =>
+            {
+                socket.CurrentState = WebSocketState.Closed;
+                throw new WebSocketException(WebSocketError.InvalidState, "closed");
+            };
+
+            using (var clientStream = new WebSocketStream(socket))
+            {
+                var buffer = new byte[16];
+                await ExceptionAssert
+                    .ThrowsAsync<WebSocketException>(() => clientStream
+                        .ReadAsync(buffer, 0, buffer.Length, CancellationToken.None))
+                    .ConfigureAwait(false);
+            }
+        }
+
+        [Test]
+        public async Task Write_WhenSocketDisconnectsAbnormally_ThenThrowsClosedByServerException(
+            [Values(
+                SocketError.ConnectionAborted,
+                SocketError.ConnectionReset,
+                SocketError.NetworkReset,
+                SocketError.TimedOut)] SocketError socketError)
+        {
+            var innerSocketError = new SocketException((int)socketError);
+            var socket = new FakeWebSocket()
+            {
+                OnSend = _ => throw new WebSocketException(
+                    (int)socketError,
+                    new IOException("transport failed", innerSocketError))
+            };
+
+            using (var clientStream = new WebSocketStream(socket))
+            {
+                var buffer = FillBuffer(8);
+                var exception = await ExceptionAssert
+                    .ThrowsAsync<WebSocketStreamClosedByServerException>(() => clientStream
+                        .WriteAsync(buffer, 0, buffer.Length, CancellationToken.None))
+                    .ConfigureAwait(false);
+
+                Assert.That(exception.CloseStatus, Is.EqualTo((WebSocketCloseStatus)1006));
+                Assert.That(exception.CloseStatusDescription, Does.Contain(innerSocketError.Message));
+            }
+        }
+
+        [Test]
+        public async Task Write_WhenWebSocketFaultsOrAborts_ThenThrowsClosedByServerException(
+            [Values(
+                WebSocketError.ConnectionClosedPrematurely,
+                WebSocketError.Faulted,
+                WebSocketError.InvalidState)] WebSocketError webSocketError)
+        {
+            var socket = new FakeWebSocket();
+            socket.OnSend = _ =>
+            {
+                if (webSocketError == WebSocketError.InvalidState)
+                {
+                    socket.CurrentState = WebSocketState.Aborted;
+                }
+
+                throw new WebSocketException(webSocketError, "aborted");
+            };
+
+            using (var clientStream = new WebSocketStream(socket))
+            {
+                var buffer = FillBuffer(8);
+                var exception = await ExceptionAssert
+                    .ThrowsAsync<WebSocketStreamClosedByServerException>(() => clientStream
+                        .WriteAsync(buffer, 0, buffer.Length, CancellationToken.None))
+                    .ConfigureAwait(false);
+
+                Assert.That(exception.CloseStatus, Is.EqualTo((WebSocketCloseStatus)1006));
+            }
+        }
+
+        [Test]
+        public async Task Close_WhenSocketDisconnectsAbnormally_ThenIgnoresError(
+            [Values(
+                SocketError.ConnectionAborted,
+                SocketError.ConnectionReset,
+                SocketError.NetworkReset,
+                SocketError.TimedOut)] SocketError socketError)
+        {
+            var socket = new FakeWebSocket()
+            {
+                OnCloseOutput = _ => throw new WebSocketException(
+                    (int)socketError,
+                    new SocketException((int)socketError))
+            };
+
+            using (var clientStream = new WebSocketStream(socket))
+            {
+                await clientStream
+                    .CloseAsync(CancellationToken.None)
+                    .ConfigureAwait(false);
             }
         }
     }

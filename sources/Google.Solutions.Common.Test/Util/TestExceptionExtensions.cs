@@ -109,6 +109,78 @@ namespace Google.Solutions.Common.Test.Util
         }
 
         //---------------------------------------------------------------------
+        // FlattenInnerExceptions.
+        //---------------------------------------------------------------------
+
+        [Test]
+        public void FlattenInnerExceptions_WhenRegularException_ThenReturnsSingleException()
+        {
+            var ex = new ArgumentException("sample");
+
+            Assert.That(
+                ex.FlattenInnerExceptions(),
+                Is.EqualTo(new Exception[] { ex }));
+        }
+
+        [Test]
+        public void FlattenInnerExceptions_WhenNestedInnerExceptions_ThenReturnsAllInOrder()
+        {
+            var leaf = new InvalidOperationException("leaf");
+            var middle = new ApplicationException("middle", leaf);
+            var root = new ArgumentException("root", middle);
+
+            Assert.That(
+                root.FlattenInnerExceptions(),
+                Is.EqualTo(new Exception[] { root, middle, leaf }));
+        }
+
+        [Test]
+        public void FlattenInnerExceptions_WhenAggregateException_ThenReturnsFullTree()
+        {
+            var leaf1 = new ArgumentException("leaf1");
+            var leaf2 = new InvalidOperationException("leaf2");
+            var leaf3 = new ApplicationException("leaf3");
+            var branch = new Exception("branch", leaf3);
+            var innerAggregate = new AggregateException(leaf1, leaf2);
+            var rootAggregate = new AggregateException(innerAggregate, branch);
+
+            Assert.That(
+                rootAggregate.FlattenInnerExceptions(),
+                Is.EqualTo(new Exception[]
+                {
+                    rootAggregate,
+                    innerAggregate,
+                    leaf1,
+                    leaf2,
+                    branch,
+                    leaf3
+                }));
+        }
+
+        [Test]
+        public void FlattenInnerExceptions_WhenEmptyAggregateException_ThenReturnsAggregateException()
+        {
+            var aggregate = new AggregateException();
+
+            Assert.That(
+                aggregate.FlattenInnerExceptions(),
+                Is.EqualTo(new Exception[] { aggregate }));
+        }
+
+        [Test]
+        public void FlattenInnerExceptions_WhenExceptionWrapsAggregateException_ThenReturnsFullTree()
+        {
+            var inner1 = new ArgumentException("one");
+            var inner2 = new InvalidOperationException("two");
+            var aggregate = new AggregateException(inner1, inner2);
+            var root = new ApplicationException("outer", aggregate);
+
+            Assert.That(
+                root.FlattenInnerExceptions(),
+                Is.EqualTo(new Exception[] { root, aggregate, inner1, inner2 }));
+        }
+
+        //---------------------------------------------------------------------
         // FullMessage.
         //---------------------------------------------------------------------
 

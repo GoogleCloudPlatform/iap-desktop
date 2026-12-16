@@ -23,6 +23,7 @@ using Google.Solutions.Common.Diagnostics;
 using Google.Solutions.Common.Util;
 using System;
 using System.Diagnostics;
+using System.Linq;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Threading;
@@ -35,7 +36,7 @@ namespace Google.Solutions.Iap.Net
     /// </summary>
     public class WebSocketStream : SingleReaderSingleWriterStream
     {
-        private readonly ClientWebSocket socket;
+        private readonly WebSocket socket;
 
         private volatile bool closeByClientInitiated = false;
 
@@ -45,58 +46,77 @@ namespace Google.Solutions.Iap.Net
         // Ctor
         //---------------------------------------------------------------------
 
-        public WebSocketStream(ClientWebSocket socket)
+        internal WebSocketStream(WebSocket socket)
         {
+            socket.ExpectNotNull(nameof(socket));
+
             if (socket.State != WebSocketState.Open)
             {
                 throw new ArgumentException("Web socket must be open");
             }
 
-            this.socket = socket.ExpectNotNull(nameof(socket));
+            this.socket = socket;
+        }
+
+        public WebSocketStream(ClientWebSocket socket)
+            : this((WebSocket)socket)
+        {
         }
 
         //---------------------------------------------------------------------
         // Privates
         //---------------------------------------------------------------------
 
-        private static bool IsSocketError(Exception caughtEx, SocketError error)
+        private static readonly SocketError[] AbnormalSocketErrors = new[]
         {
-            // ClientWebSocket throws almost arbitrary nestings of 
+            SocketError.ConnectionAborted,
+            SocketError.ConnectionReset,
+            SocketError.NetworkReset,
+            SocketError.TimedOut
+        };
+
+        private static readonly WebSocketError[] AbnormalWebSocketErrors = new[]
+        {
+            WebSocketError.ConnectionClosedPrematurely,
+            WebSocketError.Faulted
+        };
+
+        private static bool IsSocketError(
+            Exception caughtEx,
+            params SocketError[] errors)
+        {
+            //
+            // ClientWebSocket throws almost arbitrary nestings of
             // SocketExceptions, IOExceptions, WebSocketExceptions, all
             // wrapped in AggregateExceptions.
-
-            for (var ex = caughtEx; ex != null; ex = ex.InnerException)
-            {
-                if (ex is SocketException socketException)
-                {
-                    if (socketException.SocketErrorCode == error)
-                    {
-                        return true;
-                    }
-                }
-            }
-
-            return false;
+            //
+            return caughtEx
+                .FlattenInnerExceptions()
+                .OfType<SocketException>()
+                .Any(ex => errors.Contains(ex.SocketErrorCode));
         }
 
-        private static bool IsWebSocketError(Exception caughtEx, WebSocketError error)
+        private static bool IsWebSocketError(
+            Exception caughtEx,
+            params WebSocketError[] errors)
         {
-            // ClientWebSocket throws almost arbitrary nestings of 
+            //
+            // ClientWebSocket throws almost arbitrary nestings of
             // WebSocketException, IOExceptions, SocketExceptions, all
             // wrapped in AggregateExceptions.
+            //
+            return caughtEx
+                .FlattenInnerExceptions()
+                .OfType<WebSocketException>()
+                .Any(ex => errors.Contains(ex.WebSocketErrorCode));
+        }
 
-            for (var ex = caughtEx; ex != null; ex = ex.InnerException)
-            {
-                if (ex is WebSocketException socketException)
-                {
-                    if (socketException.WebSocketErrorCode == error)
-                    {
-                        return true;
-                    }
-                }
-            }
-
-            return false;
+        private bool IsAbnormalDisconnect(Exception caughtEx)
+        {
+            return IsSocketError(caughtEx, AbnormalSocketErrors) ||
+                IsWebSocketError(caughtEx, AbnormalWebSocketErrors) ||
+                (this.socket.State == WebSocketState.Aborted &&
+                    IsWebSocketError(caughtEx, WebSocketError.InvalidState));
         }
 
         private void VerifyConnectionNotClosedAlready()
@@ -184,15 +204,15 @@ namespace Google.Solutions.Iap.Net
                 return bytesReceived;
             }
             catch (Exception e) when (
-                IsSocketError(e, SocketError.ConnectionAborted) ||
-                IsWebSocketError(e, WebSocketError.ConnectionClosedPrematurely))
+                !this.closeByClientInitiated &&
+                IsAbnormalDisconnect(e))
             {
                 IapTraceSource.Log.TraceVerbose(
                     "WebSocketStream.Read: connection aborted - {0}", e);
 
                 throw new WebSocketStreamClosedByServerException(
                     (WebSocketCloseStatus)1006, // Abnormal closure
-                    e.Message);
+                    e.FullMessage());
             }
         }
 
@@ -223,15 +243,15 @@ namespace Google.Solutions.Iap.Net
                     this.socket.State);
             }
             catch (Exception e) when (
-                IsSocketError(e, SocketError.ConnectionAborted) ||
-                IsWebSocketError(e, WebSocketError.ConnectionClosedPrematurely))
+                !this.closeByClientInitiated &&
+                IsAbnormalDisconnect(e))
             {
                 IapTraceSource.Log.TraceVerbose(
                     "WebSocketStream.Write: connection aborted - {0}", e);
 
                 throw new WebSocketStreamClosedByServerException(
                     (WebSocketCloseStatus)1006, // Abnormal closure
-                    e.Message);
+                    e.FullMessage());
             }
         }
 
@@ -249,9 +269,11 @@ namespace Google.Solutions.Iap.Net
                     cancellationToken).ConfigureAwait(false);
             }
             catch (Exception e) when (
-                IsWebSocketError(e, WebSocketError.InvalidMessageType) ||
-                IsWebSocketError(e, WebSocketError.InvalidState) ||
-                IsSocketError(e, SocketError.ConnectionAborted))
+                IsWebSocketError(
+                    e,
+                    WebSocketError.InvalidMessageType,
+                    WebSocketError.InvalidState) ||
+                IsAbnormalDisconnect(e))
             {
                 //
                 // Server already closed the connection - nevermind then.
