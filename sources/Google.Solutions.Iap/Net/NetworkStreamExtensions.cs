@@ -88,21 +88,8 @@ namespace Google.Solutions.Iap.Net
                             // Propagate close-event to the other stream.
                             //
 
-                            try
-                            {
-                                await writeStream
-                                    .CloseAsync(token)
-                                    .ConfigureAwait(false);
-                            }
-                            catch (Exception closeException)
-                            {
-                                IapTraceSource.Log.TraceVerbose(
-                                    "NetworkStream [{0} > {1}]: " +
-                                    "Closing write stream failed: {2}",
-                                    readStream,
-                                    writeStream,
-                                    closeException);
-                            }
+                            await closeWriteStreamAsync()
+                                .ConfigureAwait(false);
 
                             break;
                         }
@@ -112,59 +99,67 @@ namespace Google.Solutions.Iap.Net
                     {
                         throw;
                     }
-                    catch (Exception e)
+                    catch (NetworkStreamClosedException e)
                     {
-                        var isExpected = e is NetworkStreamClosedException;
-                        if (isExpected)
-                        {
-                            IapTraceSource.Log.TraceWarning(
-                                "NetworkStream [{0} > {1}]: " +
-                                "forcefully closed connection: {2}",
-                                readStream,
-                                writeStream,
-                                e.Message);
-                        }
-                        else
-                        {
-                            IapTraceSource.Log.TraceWarning(
-                                "NetworkStream [{0} > {1}]: " +
-                                "Caught unhandled exception: {2}",
-                                readStream,
-                                writeStream,
-                                e);
-                        }
-
-                        //
-                        // Propagate close-event to the other stream.
-                        //
+                        IapTraceSource.Log.TraceWarning(
+                            "NetworkStream [{0} > {1}]: " +
+                            "forcefully closed connection: {2}",
+                            readStream,
+                            writeStream,
+                            e.Message);
 
                         if (!token.IsCancellationRequested)
                         {
-                            try
-                            {
-                                await writeStream
-                                    .CloseAsync(token)
-                                    .ConfigureAwait(false);
-                            }
-                            catch (Exception closeException)
-                            {
-                                IapTraceSource.Log.TraceVerbose(
-                                    "NetworkStream [{0} > {1}]: " +
-                                    "Closing write stream failed: {2}",
-                                    readStream,
-                                    writeStream,
-                                    closeException);
-                            }
+                            //
+                            // Propagate close-event to the other stream.
+                            //
+
+                            await closeWriteStreamAsync()
+                                .ConfigureAwait(false);
                         }
 
-                        if (isExpected)
+                        break;
+                    }
+
+                    catch (Exception e)
+                    {
+                        IapTraceSource.Log.TraceWarning(
+                            "NetworkStream [{0} > {1}]: " +
+                            "Caught unhandled exception: {2}",
+                            readStream,
+                            writeStream,
+                            e);
+
+                        if (!token.IsCancellationRequested)
                         {
-                            break;
+                            //
+                            // Propagate close-event to the other stream.
+                            //
+
+                            await closeWriteStreamAsync()
+                                .ConfigureAwait(false);
                         }
-                        else
-                        {
-                            throw;
-                        }
+
+                        throw;
+                    }
+                }
+
+                async Task closeWriteStreamAsync()
+                {
+                    try
+                    {
+                        await writeStream
+                            .CloseAsync(token)
+                            .ConfigureAwait(false);
+                    }
+                    catch (Exception closeException)
+                    {
+                        IapTraceSource.Log.TraceVerbose(
+                            "NetworkStream [{0} > {1}]: " +
+                            "Closing write stream failed: {2}",
+                            readStream,
+                            writeStream,
+                            closeException);
                     }
                 }
             });
