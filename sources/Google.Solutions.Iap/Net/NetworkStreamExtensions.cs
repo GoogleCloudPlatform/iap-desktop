@@ -161,8 +161,10 @@ namespace Google.Solutions.Iap.Net
                         {
                             break;
                         }
-
-                        throw;
+                        else
+                        {
+                            throw;
+                        }
                     }
                 }
             });
