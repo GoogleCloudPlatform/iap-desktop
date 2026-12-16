@@ -81,7 +81,7 @@ namespace Google.Solutions.Apis.Auth.Gaia
         protected virtual IAuthorizationCodeFlow CreateFlow(
             GoogleAuthorizationCodeFlow.Initializer initializer)
         {
-            return new GoogleAuthorizationCodeFlow(initializer);
+            return new PkceGoogleAuthorizationCodeFlow(initializer);
         }
 
         internal static GaiaOidcSession CreateSession(
