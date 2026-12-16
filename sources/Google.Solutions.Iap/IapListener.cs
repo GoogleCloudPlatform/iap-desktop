@@ -140,6 +140,11 @@ namespace Google.Solutions.Iap
                         OnClientConnected(clientStream.ToString());
                         this.ClientsAccepted++;
 
+                        //
+                        // NB. Dispose streams only after both directions have exited.
+                        //     When an error occurs, RelayAsync automatically closes
+                        //     the opposing stream.
+                        //
                         _ = Task.WhenAll(
                                 clientStream.RelayToAsync(
                                     serverStream,
@@ -168,7 +173,9 @@ namespace Google.Solutions.Iap
                     catch (SocketException e)
                     when (e.SocketErrorCode == SocketError.Interrupted)
                     {
+                        //
                         // Operation cancelled, terminate gracefully.
+                        //
                         break;
                     }
                 }
