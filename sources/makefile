@@ -23,7 +23,7 @@
 # Basic configuration
 #------------------------------------------------------------------------------
 
-PRODUCT_VERSION = 2.51
+PRODUCT_VERSION = 2.52
 CONFIGURATION = Release
 PLATFORM = x86
 TARGET_FRAMEWORK = net47
