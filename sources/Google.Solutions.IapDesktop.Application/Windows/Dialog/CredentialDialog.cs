@@ -278,13 +278,45 @@ namespace Google.Solutions.IapDesktop.Application.Windows.Dialog
 
             public NetworkCredential Unpack()
             {
-                var usernameBuffer = new StringBuilder(256);
-                var passwordBuffer = new StringBuilder(256);
-                var domainBuffer = new StringBuilder(256);
+                //
+                // Determine required buffer sizes first.
+                //
+                var usernameLength = 0;
+                var domainLength = 0;
+                var passwordLength = 0;
 
-                var usernameLength = usernameBuffer.Capacity;
-                var passwordLength = passwordBuffer.Capacity;
-                var domainLength = domainBuffer.Capacity;
+                if (!NativeMethods.CredUnPackAuthenticationBuffer(
+                    NativeMethods.CRED_PACK_PROTECTED_CREDENTIALS,
+                    this.buffer,
+                    this.Size,
+                    null,
+                    ref usernameLength,
+                    null,
+                    ref domainLength,
+                    null,
+                    ref passwordLength))
+                {
+                    var lastError = Marshal.GetLastWin32Error();
+                    if (lastError != NativeMethods.ERROR_INSUFFICIENT_BUFFER)
+                    {
+                        throw new Win32Exception(lastError);
+                    }
+                }
+
+                //
+                // Allocate buffers of the required sizes and unpack.
+                //
+                // NB. CredUnPackAuthenticationBuffer can return 0 for an empty
+                //     field (such as domain), so ensure each buffer has capacity
+                //     for at least the NUL terminator.
+                //
+                var usernameBuffer = new StringBuilder(Math.Max(usernameLength, 1));
+                var domainBuffer = new StringBuilder(Math.Max(domainLength, 1));
+                var passwordBuffer = new StringBuilder(Math.Max(passwordLength, 1));
+
+                usernameLength = usernameBuffer.Capacity;
+                domainLength = domainBuffer.Capacity;
+                passwordLength = passwordBuffer.Capacity;
 
                 if (!NativeMethods.CredUnPackAuthenticationBuffer(
                     NativeMethods.CRED_PACK_PROTECTED_CREDENTIALS,
@@ -315,6 +347,7 @@ namespace Google.Solutions.IapDesktop.Application.Windows.Dialog
         private static class NativeMethods
         {
             public const int ERROR_NOERROR = 0;
+            public const int ERROR_INSUFFICIENT_BUFFER = 122;
             public const int ERROR_CANCELLED = 1223;
 
             public const uint CRED_PACK_PROTECTED_CREDENTIALS = 0x1;
@@ -367,11 +400,11 @@ namespace Google.Solutions.IapDesktop.Application.Windows.Dialog
                 uint dwFlags,
                 CoTaskMemAllocSafeHandle pAuthBuffer,
                 uint cbAuthBuffer,
-                StringBuilder pszUserName,
+                StringBuilder? pszUserName,
                 ref int pcchMaxUserName,
-                StringBuilder pszDomainName,
+                StringBuilder? pszDomainName,
                 ref int pcchMaxDomainame,
-                StringBuilder pszPassword,
+                StringBuilder? pszPassword,
                 ref int pcchMaxPassword);
         }
 

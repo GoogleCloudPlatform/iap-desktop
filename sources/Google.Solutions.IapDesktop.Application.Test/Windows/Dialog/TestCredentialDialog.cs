@@ -22,6 +22,7 @@
 using Google.Solutions.IapDesktop.Application.Theme;
 using Google.Solutions.IapDesktop.Application.Windows.Dialog;
 using Google.Solutions.IapDesktop.Core.ObjectModel;
+using Google.Solutions.Platform.Interop;
 using Google.Solutions.Testing.Apis.Integration;
 using Google.Solutions.Testing.Application;
 using Moq;
@@ -235,6 +236,63 @@ namespace Google.Solutions.IapDesktop.Application.Test.Windows.Dialog
                 Assert.That(unpacked.UserName, Is.EqualTo(""));
                 Assert.That(unpacked.Domain, Is.EqualTo(""));
                 Assert.That(unpacked.Password, Is.EqualTo(""));
+            }
+        }
+
+        [Test]
+        public void UnpackCredential_WhenUsernameLong()
+        {
+            var user = new string('u', 300);
+            var credential = new NetworkCredential(user, "password");
+            using (var packed = new CredentialDialog.PackedCredential(credential))
+            {
+                var unpacked = packed.Unpack();
+
+                Assert.That(unpacked.UserName, Is.EqualTo(user));
+                Assert.That(unpacked.Domain, Is.EqualTo(""));
+                Assert.That(unpacked.Password, Is.EqualTo("password"));
+            }
+        }
+
+        [Test]
+        public void UnpackCredential_WhenDomainAndUsernameLong()
+        {
+            var domain = new string('d', 200);
+            var user = new string('u', 200);
+            var credential = new NetworkCredential(user, "password", domain);
+            using (var packed = new CredentialDialog.PackedCredential(credential))
+            {
+                var unpacked = packed.Unpack();
+
+                Assert.That(unpacked.UserName, Is.EqualTo($"{domain}\\{user}"));
+                Assert.That(unpacked.Domain, Is.EqualTo(""));
+                Assert.That(unpacked.Password, Is.EqualTo("password"));
+            }
+        }
+
+        [Test]
+        public void UnpackCredential_WhenPasswordLong()
+        {
+            var password = new string('p', 256);
+            var credential = new NetworkCredential("user", password);
+            using (var packed = new CredentialDialog.PackedCredential(credential))
+            {
+                var unpacked = packed.Unpack();
+
+                Assert.That(unpacked.UserName, Is.EqualTo("user"));
+                Assert.That(unpacked.Domain, Is.EqualTo(""));
+                Assert.That(unpacked.Password, Is.EqualTo(password));
+            }
+        }
+
+        [Test]
+        public void UnpackCredential_WhenBufferInvalid()
+        {
+            using (var packed = new CredentialDialog.PackedCredential(
+                CoTaskMemAllocSafeHandle.Alloc(4),
+                0))
+            {
+                Assert.Throws<Win32Exception>(() => packed.Unpack());
             }
         }
     }
