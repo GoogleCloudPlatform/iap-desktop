@@ -213,8 +213,13 @@ namespace Google.Solutions.IapDesktop.Extensions.Session.ToolWindows.Session
 
         public void PromptForCredentials()
         {
+            //
+            // NB. Use NTLM package to disable Smart Card/
+            //     Windows Hello/CloudAP providers.
+            //
             var parameters = new CredentialDialogParameters()
             {
+                Package = AuthenticationPackage.Ntlm,
                 Caption = $"Enter your credentials for {this.Instance.Name}",
                 Message = "These credentials will be used to connect to the VM",
                 ShowSaveCheckbox = this.AllowSave,

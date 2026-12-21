@@ -86,7 +86,7 @@ namespace Google.Solutions.IapDesktop.Application.Windows.Dialog
     {
         Ntlm,
         Kerberos,
-        Negoriate,
+        Negotiate,
         Any
     }
 
@@ -171,7 +171,7 @@ namespace Google.Solutions.IapDesktop.Application.Windows.Dialog
                 {
                     AuthenticationPackage.Ntlm => Lsa.MSV1_0_PACKAGE_NAME,
                     AuthenticationPackage.Kerberos => Lsa.MICROSOFT_KERBEROS_NAME_A,
-                    AuthenticationPackage.Negoriate => Lsa.NEGOSSP_NAME_A,
+                    AuthenticationPackage.Negotiate => Lsa.NEGOSSP_NAME_A,
                     _ => throw new ArgumentException(nameof(package)),
                 };
 
