@@ -113,8 +113,9 @@ namespace Google.Solutions.IapDesktop.Application.Windows.Dialog
                 pszMessageText = parameters.Message
             };
 
-            using (var packedInCredential = new PackedCredential(
-                parameters.InputCredential ?? new NetworkCredential()))
+            using (var packedInCredential = parameters.InputCredential != null
+                ? new PackedCredential(parameters.InputCredential)
+                : null)
             {
                 var packageId = LookupAuthenticationPackageId(parameters.Package);
                 var saveCheckboxState = false;
@@ -129,8 +130,8 @@ namespace Google.Solutions.IapDesktop.Application.Windows.Dialog
                     ref uiInfo,
                     0,
                     ref packageId,
-                    packedInCredential.Handle,
-                    packedInCredential.Size,
+                    packedInCredential?.Handle ?? IntPtr.Zero,
+                    packedInCredential?.Size ?? 0,
                     out var outAuthBuffer,
                     out var outAuthBufferSize,
                     ref saveCheckboxState,
