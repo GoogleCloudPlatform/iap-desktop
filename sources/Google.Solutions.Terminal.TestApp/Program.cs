@@ -75,44 +75,44 @@ namespace Google.Solutions.Terminal.TestApp
                 return new StaticPasswordCredential(username, password);
             }
         }
-        private static ClientBase CreateClient(string[] args)
-        {
-            if (args.FirstOrDefault() == "/rdp")
-            {
-                var client = new RdpClient();
-                if (args.Skip(1).FirstOrDefault() is string server)
-                {
-                    client.Server = server;
-                }
-
-                return client;
-            }
-            else if (args.FirstOrDefault() == "/ssh")
-            {
-                var client = new SimpleSshShellClient();
-                if (args.Skip(1).FirstOrDefault() is string server)
-                {
-                    client.ServerEndpoint = new IPEndPoint(
-                        IPAddress.Parse(server),
-                        22);
-                }
-
-                return client;
-            }
-            else
-            {
-                var psClient = new LocalShellClient("powershell.exe");
-                psClient.Terminal.ForeColor = Color.LightGray;
-                psClient.Terminal.BackColor = Color.Black;
-
-                return psClient;
-            }
-        }
 
         [STAThread]
         public static void Main(string[] args)
         {
-            using (var form = new ClientDiagnosticsWindow<ClientBase>(CreateClient(args)))
+            ClientBase client;
+            if (args.FirstOrDefault() == "/rdp")
+            {
+                var rdpClient = new RdpClient();
+                if (args.Skip(1).FirstOrDefault() is string server)
+                {
+                    rdpClient.Server = server;
+                }
+
+                client = rdpClient;
+            }
+            else if (args.FirstOrDefault() == "/ssh")
+            {
+                var sshClient = new SimpleSshShellClient();
+                if (args.Skip(1).FirstOrDefault() is string server)
+                {
+                    sshClient.ServerEndpoint = new IPEndPoint(
+                        IPAddress.Parse(server),
+                        22);
+                }
+
+                client = sshClient;
+            }
+            else
+            {
+                MessageBox.Show(
+                    "Usage: " +
+                    " /rdp SERVER " +
+                    " /ssh IP-ADDRESS");
+                Environment.Exit(1);
+                return;
+            }
+
+            using (var form = new ClientDiagnosticsWindow<ClientBase>(client))
             {
                 Application.Run(form);
             }
