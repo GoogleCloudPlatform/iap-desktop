@@ -504,7 +504,7 @@ namespace Google.Solutions.Terminal.Controls
             }
         }
 
-        private void OnRdpLogonError(
+        protected void OnRdpLogonError(
             object sender,
             IMsTscAxEvents_OnLogonErrorEvent args)
         {
@@ -513,14 +513,18 @@ namespace Google.Solutions.Terminal.Controls
             using (TerminalTraceSource.Log.TraceMethod().WithParameters(e))
             {
                 //
-                // Make sure to leave full-screen mode.
+                // Trace, but otherwise ignore this event.
                 //
-                this.ContainerFullScreen = false;
-
-                if (!e.IsIgnorable)
-                {
-                    OnConnectionFailed(e);
-                }
+                // NB. OnLogonError does not indicate that the control has
+                //     disconnected: the session remains active while
+                //     displaying a logon screen, legal notice, or password
+                //     prompt.
+                //
+                //     Treating this as an error and transitioning to
+                //     NotConnected would desynchronize our state machine
+                //     from the ActiveX control and cause a subsequent
+                //     Connect() attempt to fail with E_FAIL.
+                //
             }
         }
 
