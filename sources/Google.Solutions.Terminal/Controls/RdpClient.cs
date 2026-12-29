@@ -407,7 +407,7 @@ namespace Google.Solutions.Terminal.Controls
                     //
                     // It's safe to resize in this state.
                     //
-                    DangerousResizeClient(this.Size);
+                    DangerousResizeClient(this.Size, context);
                 }
                 else if (
                     this.State == ClientState.Connecting ||
@@ -422,7 +422,9 @@ namespace Google.Solutions.Terminal.Controls
             }
         }
 
-        private void DangerousResizeClient(Size newSize)
+        private void DangerousResizeClient(
+            Size newSize,
+            IDeferredCallbackContext? context = null)
         {
             if (this.Size.Width == 0 || this.Size.Height == 0)
             {
@@ -442,6 +444,7 @@ namespace Google.Solutions.Terminal.Controls
             // NB. newSize might be different from this.Size if we're in
             // full-screen mode.
             //
+            var previousSize = this.client.Size;
             this.client.Size = newSize;
 
             if (!this.EnableAutoResize)
@@ -481,7 +484,26 @@ namespace Google.Solutions.Terminal.Controls
                 // Revert to classic, reconnect-based resizing.
                 //
                 base.OnBeforeConnect();
-                this.client.Reconnect((uint)newSize.Width, (uint)newSize.Height);
+                if (this.client.Reconnect(
+                        (uint)newSize.Width,
+                        (uint)newSize.Height) ==
+                    ControlReconnectStatus.controlReconnectBlocked)
+                {
+                    TerminalTraceSource.Log.TraceWarning(
+                        "Reconnect-based resize was blocked, deferring");
+
+                    this.client.Size = previousSize;
+                    base.OnAfterLogin();
+
+                    if (context != null)
+                    {
+                        context.Defer();
+                    }
+                    else
+                    {
+                        this.deferResize.Schedule();
+                    }
+                }
             }
         }
 
@@ -559,6 +581,7 @@ namespace Google.Solutions.Terminal.Controls
                 // 
                 this.MainWindow?.Focus();
 
+                var previousState = this.State;
                 base.OnBeforeDisconnect();
 
                 if (this.reconnectPending)
@@ -573,7 +596,7 @@ namespace Google.Solutions.Terminal.Controls
                     //
                     Connect();
                 }
-                else if (this.State != ClientState.Connecting && e.IsTimeout)
+                else if (previousState != ClientState.Connecting && e.IsTimeout)
                 {
                     //
                     // An already-established connection timed out, this is common when
