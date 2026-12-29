@@ -176,6 +176,12 @@ namespace Google.Solutions.Terminal.Controls
 
         protected override void Dispose(bool disposing)
         {
+            if (disposing && fullScreenOwner == this)
+            {
+                this.ContainerFullScreen = false;
+                fullScreenOwner = null;
+            }
+
             base.Dispose(disposing);
 
             if (disposing)
@@ -380,6 +386,7 @@ namespace Google.Solutions.Terminal.Controls
                     //
                 }
                 else if (
+                    this.ContainerFullScreen &&
                     fullScreenForm != null &&
                     fullScreenForm.WindowState == FormWindowState.Minimized)
                 {
@@ -525,7 +532,7 @@ namespace Google.Solutions.Terminal.Controls
             }
         }
 
-        private void OnRdpDisconnected(
+        protected void OnRdpDisconnected(
             object sender,
             IMsTscAxEvents_OnDisconnectedEvent args)
         {
@@ -743,7 +750,7 @@ namespace Google.Solutions.Terminal.Controls
             { }
         }
 
-        private void OnRdpRequestGoFullScreen(object sender, EventArgs e)
+        protected void OnRdpRequestGoFullScreen(object sender, EventArgs e)
         {
             Debug.Assert(
                 this.State == ClientState.Connected ||
@@ -761,7 +768,7 @@ namespace Google.Solutions.Terminal.Controls
             this.ContainerFullScreen = true;
         }
 
-        private void OnRdpRequestLeaveFullScreen(object sender, EventArgs e)
+        protected void OnRdpRequestLeaveFullScreen(object sender, EventArgs e)
         {
             Debug.Assert(
                 this.State == ClientState.LoggedOn ||
@@ -774,6 +781,11 @@ namespace Google.Solutions.Terminal.Controls
         {
             using (TerminalTraceSource.Log.TraceMethod().WithoutParameters())
             {
+                if (!this.ContainerFullScreen)
+                {
+                    return;
+                }
+
                 Debug.Assert(fullScreenForm != null);
 
                 //
@@ -892,7 +904,7 @@ namespace Google.Solutions.Terminal.Controls
                     "DeviceScaleFactor",
                     this.DeviceScaleFactor);
             }
-            catch (COMException e) 
+            catch (COMException e)
             when (e.HResult == (int)HRESULT.E_FAIL ||
                   e.HResult == (int)HRESULT.E_UNEXPECTED)
             {
@@ -911,7 +923,7 @@ namespace Google.Solutions.Terminal.Controls
                 exception.Data["Dpi"] = this.EnableDpiScaling;
 
                 this.DisplaySettingsConflict?.Invoke(
-                    this, 
+                    this,
                     new ExceptionEventArgs(exception));
             }
 
@@ -1272,6 +1284,7 @@ namespace Google.Solutions.Terminal.Controls
 
         private FullScreenContext? fullScreenContext = null;
         private static Form? fullScreenForm = null;
+        private static RdpClient? fullScreenOwner = null;
 
         private static void MoveControls(Control source, Control target)
         {
@@ -1296,7 +1309,10 @@ namespace Google.Solutions.Terminal.Controls
         /// </summary>
         protected bool ContainerFullScreen
         {
-            get => fullScreenForm != null && fullScreenForm.Visible;
+            get => fullScreenForm != null &&
+                !fullScreenForm.IsDisposed &&
+                fullScreenForm.Visible &&
+                fullScreenOwner == this;
             private set
             {
                 if (value == this.ContainerFullScreen)
@@ -1308,6 +1324,16 @@ namespace Google.Solutions.Terminal.Controls
                 }
                 else if (value)
                 {
+                    if (IsFullScreenFormVisible)
+                    {
+                        //
+                        // Another client instance currently owns the
+                        // full-screen window.
+                        //
+                        this.fullScreenContext = null;
+                        return;
+                    }
+
                     Debug.Assert(this.fullScreenContext != null);
                     Debug.Assert(this.CurrentParentForm != null);
 
@@ -1324,7 +1350,7 @@ namespace Google.Solutions.Terminal.Controls
                     // after first use, we ensure that the form is always the
                     // same, thus circumventing the quirk.
                     //
-                    if (fullScreenForm == null)
+                    if (fullScreenForm == null || fullScreenForm.IsDisposed)
                     {
                         //
                         // First time to go full screen, create the
@@ -1346,6 +1372,7 @@ namespace Google.Solutions.Terminal.Controls
                     fullScreenForm.Bounds =
                         this.fullScreenContext!.Bounds ?? Screen.FromControl(this).Bounds;
 
+                    fullScreenOwner = this;
                     MoveControls(this, fullScreenForm);
 
                     //
@@ -1369,11 +1396,15 @@ namespace Google.Solutions.Terminal.Controls
                     //
 
                     MoveControls(fullScreenForm!, this);
+                    fullScreenOwner = null;
 
                     //
-                    // Only hide the window, we might need it again.
+                    // Only hide the window, we might need it again. Detach
+                    // the owner so disposing the main window does not dispose
+                    // the shared full-screen form.
                     //
                     fullScreenForm!.Hide();
+                    fullScreenForm!.Owner = null;
 
                     //
                     // Resize back to original size.
@@ -1392,7 +1423,9 @@ namespace Google.Solutions.Terminal.Controls
         /// </summary>
         private static bool IsFullScreenFormVisible
         {
-            get => fullScreenForm != null && fullScreenForm.Visible;
+            get => fullScreenForm != null &&
+                !fullScreenForm.IsDisposed &&
+                fullScreenForm.Visible;
         }
 
         /// <summary>
