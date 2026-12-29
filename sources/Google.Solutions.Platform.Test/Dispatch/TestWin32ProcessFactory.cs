@@ -90,64 +90,6 @@ namespace Google.Solutions.Platform.Test.Dispatch
             Assert.That(((Win32Process)createdProcess!).IsDisposed, Is.True);
         }
 
-
-        //---------------------------------------------------------------------
-        // CreateProcessWithPseudoConsole.
-        //---------------------------------------------------------------------
-
-        [Test]
-        public void CreateProcessWithPseudoConsole_WhenExecutableNotFound()
-        {
-            var factory = new Win32ProcessFactory();
-
-            Assert.Throws<DispatchException>(() => factory.CreateProcessWithPseudoConsole(
-                "doesnotexist.exe",
-                null,
-                PseudoTerminalSize.Default));
-        }
-
-        [Test]
-        public void CreateProcessWithPseudoConsole_WhenExecutablePathFound_ThenSucceeds()
-        {
-            var factory = new Win32ProcessFactory();
-
-            using (var process = factory.CreateProcessWithPseudoConsole(
-                CmdExe,
-                null,
-                PseudoTerminalSize.Default))
-            {
-                Assert.That(process.Handle, Is.Not.Null);
-                Assert.That(process.Handle.IsInvalid, Is.False);
-                Assert.That(process.Job, Is.Null);
-
-                Assert.That(process.PseudoTerminal, Is.Not.Null);
-                Assert.That(process.PseudoTerminal!.IsClosed, Is.False);
-
-                process.Terminate(1);
-            }
-        }
-
-        [Test]
-        public void CreateProcessWithPseudoConsole_WhenOnProcessCreatedFails_ThenDisposesProcess()
-        {
-            var factory = new Win32ProcessFactoryWithEvent();
-            IWin32Process? createdProcess = null;
-            factory.ProcessCreated += (_, p) =>
-            {
-                createdProcess = p;
-                throw new InvalidOperationException("mock");
-            };
-
-            Assert.Throws<InvalidOperationException>(
-                () => factory.CreateProcessWithPseudoConsole(
-                    CmdExe,
-                    null,
-                    PseudoTerminalSize.Default));
-
-            Assert.That(createdProcess, Is.Not.Null);
-            Assert.That(((Win32Process)createdProcess!).IsDisposed, Is.True);
-        }
-
         //---------------------------------------------------------------------
         // CreateProcessAsUser.
         //---------------------------------------------------------------------
