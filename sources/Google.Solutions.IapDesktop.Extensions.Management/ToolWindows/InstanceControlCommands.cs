@@ -254,16 +254,19 @@ namespace Google.Solutions.IapDesktop.Extensions.Management.ToolWindows
                 //
                 // Prompt for credentials.
                 //
+                // NB. Use NTLM package to disable Smart Card/
+                //     Windows Hello/CloudAP providers.
+                //
                 if (this.serviceProvider.GetService<ICredentialDialog>()
                     .PromptForWindowsCredentials(
                         mainWindow,
                         new CredentialDialogParameters()
                         {
+                            Package = AuthenticationPackage.Ntlm,
                             Caption = $"Join {instance.DisplayName} to domain",
                             Message = $"Enter Active Directory credentials for {domainName}.\n\n" +
                                 "The credentials will be used to join the computer to the " +
                                 "domain and will not be saved.",
-                            Package = AuthenticationPackage.Kerberos
                         },
                         out var _,
                         out var credential) != DialogResult.OK)

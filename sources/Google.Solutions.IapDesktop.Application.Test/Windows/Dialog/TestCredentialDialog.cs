@@ -90,7 +90,7 @@ namespace Google.Solutions.IapDesktop.Application.Test.Windows.Dialog
                 {
                     Caption = "Caption",
                     Message = "Message",
-                    Package = AuthenticationPackage.Any
+                    Package = AuthenticationPackage.Ntlm
                 },
                 out _,
                 out var credentials) == DialogResult.OK)
@@ -111,7 +111,7 @@ namespace Google.Solutions.IapDesktop.Application.Test.Windows.Dialog
                 {
                     Caption = "Caption",
                     Message = "Message",
-                    Package = AuthenticationPackage.Any,
+                    Package = AuthenticationPackage.Ntlm,
                     ShowSaveCheckbox = true
                 },
                 out _,
@@ -134,7 +134,7 @@ namespace Google.Solutions.IapDesktop.Application.Test.Windows.Dialog
                 {
                     Caption = "Caption",
                     Message = "Message",
-                    Package = AuthenticationPackage.Any,
+                    Package = AuthenticationPackage.Ntlm,
                     InputCredential = new NetworkCredential("bob@example.com", "password")
                 },
                 out _,

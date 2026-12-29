@@ -159,13 +159,16 @@ namespace Google.Solutions.IapDesktop.Extensions.Session.ToolWindows.App
                     //
                     // Prompt for Windows credentials.
                     //
+                    // NB. Use NTLM package to disable Smart Card/
+                    //     Windows Hello/CloudAP providers.
+                    //
                     if (this.credentialDialog.PromptForWindowsCredentials(
                         this.ownerWindow,
                         new CredentialDialogParameters()
                         {
+                            Package = AuthenticationPackage.Ntlm,
                             Caption = this.contextFactory.Protocol.Name,
                             Message = $"Enter credentials for {instance.DisplayName}",
-                            Package = AuthenticationPackage.Any
                         },
                         out var _,
                         out var credential) != DialogResult.OK)
