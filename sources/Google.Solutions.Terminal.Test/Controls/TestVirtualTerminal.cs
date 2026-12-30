@@ -980,6 +980,151 @@ namespace Google.Solutions.Terminal.Test.Controls
         }
 
         //---------------------------------------------------------------------
+        // Handle lifecycle.
+        //---------------------------------------------------------------------
+
+        private class HandleTestableVirtualTerminal : VirtualTerminal
+        {
+            public bool SuppressAutoCreateTerminalHandle { get; set; }
+            public bool ThrowOnThemeChanged { get; set; }
+            public int HandleCreatedCount { get; private set; }
+            public int HandleDestroyedCount { get; private set; }
+
+            public void TriggerRecreateHandle()
+            {
+                RecreateHandle();
+            }
+
+            protected override void OnHandleCreated(EventArgs e)
+            {
+                this.HandleCreatedCount++;
+                if (!this.SuppressAutoCreateTerminalHandle)
+                {
+                    base.OnHandleCreated(e);
+                }
+            }
+
+            protected override void OnHandleDestroyed(EventArgs e)
+            {
+                this.HandleDestroyedCount++;
+                base.OnHandleDestroyed(e);
+            }
+
+            protected override void OnThemeChanged()
+            {
+                if (this.ThrowOnThemeChanged)
+                {
+                    throw new InvalidOperationException("theme failure");
+                }
+
+                base.OnThemeChanged();
+            }
+        }
+
+        [Test]
+        public void Handle_WhenRecreated_ReinitializesTerminal()
+        {
+            using (var form = new Form()
+            {
+                Size = new Size(800, 600)
+            })
+            {
+                var terminal = new HandleTestableVirtualTerminal()
+                {
+                    Dock = DockStyle.Fill
+                };
+                form.Controls.Add(terminal);
+                form.Show();
+
+                if (!terminal.TerminalHandleCreated)
+                {
+                    terminal.CreateTerminalHandle();
+                }
+
+                var initialCreatedCount = terminal.HandleCreatedCount;
+                var initialDestroyedCount = terminal.HandleDestroyedCount;
+
+                // Recreate handle twice to verify clean repeated teardown/creation.
+                terminal.TriggerRecreateHandle();
+                Assert.That(terminal.HandleDestroyedCount, Is.EqualTo(initialDestroyedCount + 1));
+                Assert.That(terminal.HandleCreatedCount, Is.EqualTo(initialCreatedCount + 1));
+                Assert.That(terminal.TerminalHandleCreated, Is.True);
+
+                terminal.TriggerRecreateHandle();
+                Assert.That(terminal.HandleDestroyedCount, Is.EqualTo(initialDestroyedCount + 2));
+                Assert.That(terminal.HandleCreatedCount, Is.EqualTo(initialCreatedCount + 2));
+                Assert.That(terminal.TerminalHandleCreated, Is.True);
+                Assert.That(terminal.Dimensions.Width, Is.GreaterThan(0));
+                Assert.That(terminal.Dimensions.Height, Is.GreaterThan(0));
+
+                // Verify theme changes still work (CanUseTerminal == true).
+                var themeChanged = false;
+                terminal.ThemeChanged += (_, __) => themeChanged = true;
+                terminal.ForeColor = Color.Yellow;
+                Assert.That(themeChanged, Is.True);
+
+                // Verify output and keyboard input still work after recreation.
+                Assert.DoesNotThrow(() => terminal.ReceiveOutput("hello after recreate"));
+                VirtualTerminalAssert.RaisesUserInputEvent(
+                    terminal,
+                    "a",
+                    () => terminal.SimulateKey(Keys.A));
+
+                form.Close();
+            }
+        }
+
+        [Test]
+        public void CreateTerminalHandle_WhenInitializationFails_CleansUpPartialState()
+        {
+            using (var form = new Form()
+            {
+                Size = new Size(800, 600)
+            })
+            {
+                var terminal = new HandleTestableVirtualTerminal()
+                {
+                    Dock = DockStyle.Fill,
+                    SuppressAutoCreateTerminalHandle = true,
+                    ThrowOnThemeChanged = true
+                };
+                form.Controls.Add(terminal);
+                form.Show();
+
+                Assert.That(terminal.TerminalHandleCreated, Is.False);
+                Assert.Throws<InvalidOperationException>(
+                    () => terminal.CreateTerminalHandle());
+                Assert.That(terminal.TerminalHandleCreated, Is.False);
+
+                // Subsequent creation succeeds cleanly once the failure condition clears.
+                terminal.ThrowOnThemeChanged = false;
+                terminal.CreateTerminalHandle();
+                Assert.That(terminal.TerminalHandleCreated, Is.True);
+
+                VirtualTerminalAssert.RaisesUserInputEvent(
+                    terminal,
+                    "a",
+                    () => terminal.SimulateKey(Keys.A));
+
+                form.Close();
+            }
+        }
+
+        [Test]
+        public void CreateTerminalHandle_WhenCalledTwice_ThrowsInvalidOperationException()
+        {
+            using (var form = TerminalForm.Create())
+            {
+                form.Show();
+
+                Assert.Throws<InvalidOperationException>(
+                    () => form.VirtualTerminal.CreateTerminalHandle());
+
+                form.Close();
+            }
+        }
+
+        //---------------------------------------------------------------------
         // SanitizeTextForPasting.
         //---------------------------------------------------------------------
 

@@ -20,7 +20,6 @@
 //
 
 using Google.Solutions.Common.Diagnostics;
-using Google.Solutions.Common.Runtime;
 using Google.Solutions.Common.Text;
 using Google.Solutions.Common.Util;
 using Google.Solutions.Mvvm.Controls;
@@ -174,54 +173,102 @@ namespace Google.Solutions.Terminal.Controls
             }
 
             //
+            // Accessing this.Handle creates the WinForms handle if needed,
+            // which invokes OnHandleCreated -> CreateTerminalHandle()
+            // re-entrantly. Return if that call already created the terminal.
+            //
+            var parentHandle = this.Handle;
+            if (this.terminal != null)
+            {
+                return;
+            }
+
+            //
+            // Reset per-handle state in case the WinForms handle is being
+            // recreated after DestroyHandle() or a prior WM_DESTROY.
+            //
+            this.terminalWindowDestructionBegun = false;
+            this.ignoreWmCharBecauseOfAccelerator = false;
+            this.currentSubclassedMessage = null;
+
+            //
             // Create terminal. This loads the native DLL if it's the first time.
             //
             var hr = NativeMethods.CreateTerminal(
-                this.Handle,
-                out this.terminalHwnd,
-                out this.terminal);
+                parentHandle,
+                out var hwnd,
+                out var terminalHandle);
             if (hr != 0)
             {
+                terminalHandle?.Dispose();
                 throw VirtualTerminalException.FromHresult(
                     hr,
                     "Allocating a terminal failed");
             }
 
-            NativeMethods.TerminalRegisterWriteCallback(
-                this.terminal,
-                this.writeCallback);
-            NativeMethods.TerminalRegisterScrollCallback(
-                this.terminal,
-                this.scrollCallback);
+            this.terminalHwnd = hwnd;
+            this.terminal = terminalHandle;
 
-            OnThemeChanged();
-
-            //
-            // Install a subclassing hook so that we can handle some of the
-            // terminal HWND's messages.
-            //
-            this.terminalSubclass = new SubclassCallback(
-                this.terminalHwnd,
-                this,
-                TerminalSubclassWndProc);
-            this.terminalSubclass.UnhandledException += (_, ex)
-                => Application.OnThreadException(ex);
-            this.components.Add(this.terminalSubclass.ToComponent());
-
-            //
-            // Resize terminal so that it fills the entire control.
-            //
-            OnResize(EventArgs.Empty);
-
-            if (NativeMethods.GetFocus() == this.terminalSubclass.WindowHandle)
+            try
             {
-                this.caretBlinkTimer.Start();
+                NativeMethods.TerminalRegisterWriteCallback(
+                    this.terminal,
+                    this.writeCallback);
+                NativeMethods.TerminalRegisterScrollCallback(
+                    this.terminal,
+                    this.scrollCallback);
+
+                OnThemeChanged();
+
+                //
+                // Install a subclassing hook so that we can handle some of the
+                // terminal HWND's messages.
+                //
+                this.terminalSubclass = new SubclassCallback(
+                    this.terminalHwnd,
+                    this,
+                    TerminalSubclassWndProc);
+                this.terminalSubclass.UnhandledException += (_, ex)
+                    => Application.OnThreadException(ex);
+
+                //
+                // Resize terminal so that it fills the entire control.
+                //
+                OnResize(EventArgs.Empty);
+
+                if (NativeMethods.GetFocus() == this.terminalSubclass.WindowHandle)
+                {
+                    this.caretBlinkTimer.Start();
+                }
+                else
+                {
+                    this.caretBlinkTimer.Stop();
+                    NativeMethods.TerminalSetCursorVisible(this.terminal, false);
+                }
             }
-            else
+            catch
             {
-                this.caretBlinkTimer.Stop();
-                NativeMethods.TerminalSetCursorVisible(this.terminal, false);
+                DestroyTerminalHandle();
+                throw;
             }
+        }
+
+        private void DestroyTerminalHandle()
+        {
+            this.terminalWindowDestructionBegun = true;
+            this.caretBlinkTimer.Stop();
+
+            var subclass = this.terminalSubclass;
+            var handle = this.terminal;
+
+            this.terminalSubclass = null;
+            this.terminal = null;
+            this.terminalHwnd = IntPtr.Zero;
+            this.ignoreWmCharBecauseOfAccelerator = false;
+            this.currentSubclassedMessage = null;
+
+            subclass?.Dispose();
+            handle?.Dispose();
         }
 
         /// <summary>
@@ -674,11 +721,7 @@ namespace Google.Solutions.Terminal.Controls
 
         protected override void DestroyHandle()
         {
-            this.terminalSubclass?.Dispose();
-            this.terminal?.Dispose();
-
-            this.terminal = null;
-
+            DestroyTerminalHandle();
             base.DestroyHandle();
         }
 
