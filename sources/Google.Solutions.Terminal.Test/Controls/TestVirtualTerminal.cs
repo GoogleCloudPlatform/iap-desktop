@@ -27,6 +27,7 @@ using System;
 using System.Drawing;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace Google.Solutions.Terminal.Test.Controls
@@ -651,6 +652,124 @@ namespace Google.Solutions.Terminal.Test.Controls
 
                 form.Close();
             }
+        }
+
+        //---------------------------------------------------------------------
+        // Cross-thread Receive.
+        //---------------------------------------------------------------------
+
+        [Test]
+        public void Receive_WhenHandleNotCreated()
+        {
+            using (var terminal = new VirtualTerminal())
+            {
+                var outputRaised = false;
+                var errorRaised = false;
+                var closedRaised = false;
+
+                terminal.Output += (_, __) => outputRaised = true;
+                terminal.DeviceError += (_, __) => errorRaised = true;
+                terminal.DeviceClosed += (_, __) => closedRaised = true;
+
+                terminal.ReceiveOutput("data");
+                terminal.ReceiveError(new InvalidOperationException("mock"));
+                terminal.ReceiveClose();
+
+                Task.Run(() =>
+                {
+                    terminal.ReceiveOutput("data");
+                    terminal.ReceiveError(new InvalidOperationException("mock"));
+                    terminal.ReceiveClose();
+                }).GetAwaiter().GetResult();
+
+                // Expect event to be ignored.
+                Assert.That(outputRaised, Is.False);
+                Assert.That(errorRaised, Is.False);
+                Assert.That(closedRaised, Is.False);
+            }
+        }
+
+        [Test]
+        public void Receive_WhenCalledFromBackgroundThread()
+        {
+            using (var form = TerminalForm.Create())
+            {
+                form.Show();
+
+                var uiThreadId = Thread.CurrentThread.ManagedThreadId;
+                int? outputThreadId = null;
+                int? errorThreadId = null;
+                int? closedThreadId = null;
+
+                form.VirtualTerminal.Output += (_, __) =>
+                    outputThreadId = Thread.CurrentThread.ManagedThreadId;
+                form.VirtualTerminal.DeviceError += (_, __) =>
+                    errorThreadId = Thread.CurrentThread.ManagedThreadId;
+                form.VirtualTerminal.DeviceClosed += (_, __) =>
+                    closedThreadId = Thread.CurrentThread.ManagedThreadId;
+
+                var task = Task.Run(() =>
+                {
+                    form.VirtualTerminal.ReceiveOutput("hello");
+                    form.VirtualTerminal.ReceiveError(new InvalidOperationException("mock"));
+                    form.VirtualTerminal.ReceiveClose();
+                });
+
+                while (!task.IsCompleted)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(5);
+                }
+
+                task.GetAwaiter().GetResult();
+
+                // Expect events to be processed on UI thread.
+                Assert.That(outputThreadId, Is.EqualTo(uiThreadId));
+                Assert.That(errorThreadId, Is.EqualTo(uiThreadId));
+                Assert.That(closedThreadId, Is.EqualTo(uiThreadId));
+
+                form.Close();
+            }
+        }
+
+        [Test]
+        public void Receive_WhenCalledAfterDispose()
+        {
+            VirtualTerminal terminal;
+            var outputRaised = false;
+            var errorRaised = false;
+            var closedRaised = false;
+
+            using (var form = TerminalForm.Create())
+            {
+                form.Show();
+                terminal = form.VirtualTerminal;
+
+                terminal.Output += (_, __) => outputRaised = true;
+                terminal.DeviceError += (_, __) => errorRaised = true;
+                terminal.DeviceClosed += (_, __) => closedRaised = true;
+
+                form.Close();
+            }
+
+            Assert.DoesNotThrow(() =>
+            {
+                terminal.ReceiveOutput("data");
+                terminal.ReceiveError(new InvalidOperationException("mock"));
+                terminal.ReceiveClose();
+            });
+
+            Assert.DoesNotThrow(() => Task.Run(() =>
+            {
+                terminal.ReceiveOutput("data");
+                terminal.ReceiveError(new InvalidOperationException("mock"));
+                terminal.ReceiveClose();
+            }).GetAwaiter().GetResult());
+
+            // Expect event to be ignored.
+            Assert.That(outputRaised, Is.False);
+            Assert.That(errorRaised, Is.False);
+            Assert.That(closedRaised, Is.False);
         }
 
         //---------------------------------------------------------------------

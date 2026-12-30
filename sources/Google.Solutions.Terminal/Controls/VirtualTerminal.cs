@@ -288,31 +288,45 @@ namespace Google.Solutions.Terminal.Controls
         // VT binding.
         //---------------------------------------------------------------------
 
-        /// <summary>
-        /// Receive data to display. The data can contain xterm control 
-        /// characters. 
-        /// </summary>
-        internal void ReceiveOutput(string data)
+        private void InvokeOnUiThread(Action action)
         {
+            if (this.IsDisposed || this.Disposing || !this.IsHandleCreated)
+            {
+                return;
+            }
+
             if (this.InvokeRequired)
             {
                 try
                 {
-                    Invoke(((Action)(() => OnOutputReceived(data))));
+                    Invoke(action);
                 }
-                catch (InvalidAsynchronousStateException) when (this.IsDisposed)
+                catch (Exception e) when (
+                    (e is InvalidAsynchronousStateException ||
+                     e is ObjectDisposedException ||
+                     e is InvalidOperationException) &&
+                    (this.IsDisposed || this.Disposing || !this.IsHandleCreated))
                 {
                     //
-                    // We hit a (unavoidable) race condition where the
-                    // window was being disposed during the call. We can
-                    // just ignore that.
+                    // We hit an unavoidable race condition where the window was
+                    // being disposed or its handle destroyed during the call. We
+                    // can just ignore that.
                     //
                 }
             }
             else
             {
-                OnOutputReceived(data);
+                action();
             }
+        }
+
+        /// <summary>
+        /// Receive data to display. The data can contain xterm control
+        /// characters.
+        /// </summary>
+        internal void ReceiveOutput(string data)
+        {
+            InvokeOnUiThread(() => OnOutputReceived(data));
         }
 
         /// <summary>
@@ -320,25 +334,7 @@ namespace Google.Solutions.Terminal.Controls
         /// </summary>
         internal void ReceiveError(Exception e)
         {
-            if (this.InvokeRequired)
-            {
-                try
-                {
-                    Invoke(((Action)(() => OnDeviceError(e))));
-                }
-                catch (InvalidAsynchronousStateException) when (this.IsDisposed)
-                {
-                    //
-                    // We hit a (unavoidable) race condition where the
-                    // window was being disposed during the call. We can
-                    // just ignore that.
-                    //
-                }
-            }
-            else
-            {
-                OnDeviceError(e);
-            }
+            InvokeOnUiThread(() => OnDeviceError(e));
         }
 
         /// <summary>
@@ -346,25 +342,7 @@ namespace Google.Solutions.Terminal.Controls
         /// </summary>
         internal void ReceiveClose()
         {
-            if (this.InvokeRequired)
-            {
-                try
-                {
-                    Invoke(((Action)(() => OnDeviceClosed())));
-                }
-                catch (InvalidAsynchronousStateException) when (this.IsDisposed)
-                {
-                    //
-                    // We hit a (unavoidable) race condition where the
-                    // window was being disposed during the call. We can
-                    // just ignore that.
-                    //
-                }
-            }
-            else
-            {
-                OnDeviceClosed();
-            }
+            InvokeOnUiThread(OnDeviceClosed);
         }
 
         //---------------------------------------------------------------------
@@ -455,7 +433,7 @@ namespace Google.Solutions.Terminal.Controls
                 return;
             }
 
-            if (this.IsDisposed)
+            if (this.IsDisposed || this.Disposing)
             {
                 //
                 // It's not safe to touch the control anymore.
@@ -473,11 +451,21 @@ namespace Google.Solutions.Terminal.Controls
 
         protected virtual void OnDeviceError(Exception e)
         {
+            if (this.IsDisposed || this.Disposing)
+            {
+                return;
+            }
+
             this.DeviceError?.Invoke(this, new VirtualTerminalErrorEventArgs(e));
         }
 
         protected virtual void OnDeviceClosed()
         {
+            if (this.IsDisposed || this.Disposing)
+            {
+                return;
+            }
+
             this.DeviceClosed?.Invoke(this, EventArgs.Empty);
         }
 
