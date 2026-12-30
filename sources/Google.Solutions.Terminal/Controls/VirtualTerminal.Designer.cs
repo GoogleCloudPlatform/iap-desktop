@@ -44,7 +44,9 @@ namespace Google.Solutions.Terminal.Controls
             // 
             this.scrollBar.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom)
             | System.Windows.Forms.AnchorStyles.Right)));
+            this.scrollBar.LargeChange = 1;
             this.scrollBar.Location = new System.Drawing.Point(112, 0);
+            this.scrollBar.Maximum = 0;
             this.scrollBar.Name = "scrollBar";
             this.scrollBar.Size = new System.Drawing.Size(17, 130);
             this.scrollBar.TabIndex = 0;

@@ -456,18 +456,24 @@ namespace Google.Solutions.Terminal.Controls
             }
 
             //
-            // Adjust the scrollbar maximum based on the unseen part, and set the
-            // current position. Suppress ValueChanged so updating the scrollbar
-            // doesn't re-entrantly call TerminalUserScroll.
+            // In WinForms, the maximum user-reachable scrollbar value is
+            // Maximum - LargeChange + 1, and LargeChange sets the proportional
+            // thumb size. Set LargeChange = viewHeight and Maximum so that
+            // Maximum - LargeChange + 1 == max(0, bufferSize - viewHeight).
+            // Suppress ValueChanged so updating the scrollbar doesn't
+            // re-entrantly call TerminalUserScroll.
             //
-            var maximum = Math.Max(0, bufferSize - viewHeight);
-            var value = Math.Max(0, Math.Min(viewTop, maximum));
+            var largeChange = Math.Max(1, viewHeight);
+            var maxScroll = Math.Max(0, bufferSize - largeChange);
+            var maximum = maxScroll + largeChange - 1;
+            var value = Math.Max(0, Math.Min(viewTop, maxScroll));
 
             this.isUpdatingScrollBar = true;
             try
             {
                 this.scrollBar.Minimum = 0;
                 this.scrollBar.Maximum = maximum;
+                this.scrollBar.LargeChange = largeChange;
                 this.scrollBar.Value = value;
             }
             finally
@@ -892,6 +898,13 @@ namespace Google.Solutions.Terminal.Controls
                 }
             }
 
+            int MaxScrollPosition()
+            {
+                return Math.Max(
+                    this.scrollBar.Minimum,
+                    this.scrollBar.Maximum - this.scrollBar.LargeChange + 1);
+            }
+
             /// <summary>
             /// Scroll the terminal up or down by a certain number of lines.
             /// </summary>
@@ -913,7 +926,7 @@ namespace Google.Solutions.Terminal.Controls
                     // Scrolling down.
                     //
                     this.scrollBar.Value = Math.Min(
-                        this.scrollBar.Maximum,
+                        MaxScrollPosition(),
                         currentValue - linesDelta);
                 }
             }
@@ -1041,7 +1054,7 @@ namespace Google.Solutions.Terminal.Controls
                         }
                         else if (IsAcceleratorForScrollingToBottom((Keys)keyParams.VirtualKey))
                         {
-                            this.scrollBar.Value = this.scrollBar.Maximum;
+                            this.scrollBar.Value = MaxScrollPosition();
                         }
                         else if (IsAcceleratorForScrollingUpOnePage((Keys)keyParams.VirtualKey))
                         {
@@ -1205,6 +1218,11 @@ namespace Google.Solutions.Terminal.Controls
         internal bool TerminalHandleCreated
         {
             get => this.terminal != null;
+        }
+
+        internal IntPtr TerminalWindowHandle
+        {
+            get => this.terminalSubclass?.WindowHandle ?? IntPtr.Zero;
         }
 
         internal CaretBlinkTimer BlinkTimer

@@ -26,6 +26,7 @@ using NUnit.Framework;
 using System;
 using System.Drawing;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -820,6 +821,13 @@ namespace Google.Solutions.Terminal.Test.Controls
             }
         }
 
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(
+            IntPtr hWnd,
+            int msg,
+            IntPtr wParam,
+            IntPtr lParam);
+
         [Test]
         public void OnTerminalScrolled_DoesNotReenterTerminalUserScroll()
         {
@@ -847,12 +855,14 @@ namespace Google.Solutions.Terminal.Test.Controls
                 //
                 terminal.InvokeOnTerminalScrolled(50, 30, 100);
                 Assert.That(terminal.ScrollBar.Minimum, Is.Zero);
-                Assert.That(terminal.ScrollBar.Maximum, Is.EqualTo(70));
+                Assert.That(terminal.ScrollBar.Maximum, Is.EqualTo(99));
+                Assert.That(terminal.ScrollBar.LargeChange, Is.EqualTo(30));
                 Assert.That(terminal.ScrollBar.Value, Is.EqualTo(50));
                 Assert.That(terminal.UserScrollCount, Is.Zero);
 
                 terminal.InvokeOnTerminalScrolled(0, 30, 30);
-                Assert.That(terminal.ScrollBar.Maximum, Is.Zero);
+                Assert.That(terminal.ScrollBar.Maximum, Is.EqualTo(29));
+                Assert.That(terminal.ScrollBar.LargeChange, Is.EqualTo(30));
                 Assert.That(terminal.ScrollBar.Value, Is.Zero);
                 Assert.That(terminal.UserScrollCount, Is.Zero);
 
@@ -880,6 +890,134 @@ namespace Google.Solutions.Terminal.Test.Controls
         }
 
         [Test]
+        public void OnTerminalScrolled_UserScrollbarReachesBottomForShortAndLongScrollback()
+        {
+            const int WM_VSCROLL = 0x0115;
+            const int SB_TOP = 6;
+            const int SB_BOTTOM = 7;
+
+            using (var form = new Form()
+            {
+                Size = new Size(800, 600)
+            })
+            {
+                var terminal = new ScrollTestableVirtualTerminal()
+                {
+                    Dock = DockStyle.Fill
+                };
+
+                //
+                // Initial scrollbar state before any output.
+                //
+                Assert.That(terminal.ScrollBar.Minimum, Is.Zero);
+                Assert.That(terminal.ScrollBar.Maximum, Is.Zero);
+                Assert.That(terminal.ScrollBar.LargeChange, Is.EqualTo(1));
+                Assert.That(terminal.ScrollBar.Value, Is.Zero);
+
+                form.Controls.Add(terminal);
+                form.Show();
+
+                if (!terminal.TerminalHandleCreated)
+                {
+                    terminal.CreateTerminalHandle();
+                }
+
+                //
+                // Short scrollback (< 10 lines, previously unreachable with default
+                // LargeChange=10).
+                //
+                terminal.ReceiveOutput(new string('\n', terminal.Dimensions.Height + 4));
+                Application.DoEvents();
+
+                var shortMaxScroll = terminal.ScrollBar.Value;
+                Assert.That(shortMaxScroll, Is.InRange(1, 9));
+                Assert.That(terminal.ScrollBar.LargeChange, Is.EqualTo(terminal.Dimensions.Height));
+                Assert.That(
+                    terminal.ScrollBar.Maximum,
+                    Is.EqualTo(shortMaxScroll + terminal.ScrollBar.LargeChange - 1));
+
+                SendMessage(terminal.Handle, WM_VSCROLL, (IntPtr)SB_TOP, terminal.ScrollBar.Handle);
+                Assert.That(terminal.ScrollBar.Value, Is.Zero);
+                Assert.That(terminal.LastUserScrollViewTop, Is.Zero);
+
+                SendMessage(terminal.Handle, WM_VSCROLL, (IntPtr)SB_BOTTOM, terminal.ScrollBar.Handle);
+                Assert.That(terminal.ScrollBar.Value, Is.EqualTo(shortMaxScroll));
+                Assert.That(terminal.LastUserScrollViewTop, Is.EqualTo(shortMaxScroll));
+
+                //
+                // Longer scrollback: user scrolling to bottom reaches full scrollback,
+                // not (bufferSize - viewHeight - 9).
+                //
+                terminal.ReceiveOutput(new string('\n', 80));
+                Application.DoEvents();
+
+                var longMaxScroll = terminal.ScrollBar.Value;
+                Assert.That(longMaxScroll, Is.GreaterThanOrEqualTo(80));
+                Assert.That(terminal.ScrollBar.LargeChange, Is.EqualTo(terminal.Dimensions.Height));
+                Assert.That(
+                    terminal.ScrollBar.Maximum,
+                    Is.EqualTo(longMaxScroll + terminal.ScrollBar.LargeChange - 1));
+
+                SendMessage(terminal.Handle, WM_VSCROLL, (IntPtr)SB_TOP, terminal.ScrollBar.Handle);
+                Assert.That(terminal.ScrollBar.Value, Is.Zero);
+                Assert.That(terminal.LastUserScrollViewTop, Is.Zero);
+
+                SendMessage(terminal.Handle, WM_VSCROLL, (IntPtr)SB_BOTTOM, terminal.ScrollBar.Handle);
+                Assert.That(terminal.ScrollBar.Value, Is.EqualTo(longMaxScroll));
+                Assert.That(terminal.LastUserScrollViewTop, Is.EqualTo(longMaxScroll));
+
+                form.Close();
+            }
+        }
+
+        [Test]
+        public void MouseWheel_WhenScrollingDownPastBottom_ClampsToMaxScrollPosition()
+        {
+            const int WM_MOUSEWHEEL = 0x020A;
+
+            using (var form = new Form()
+            {
+                Size = new Size(800, 600)
+            })
+            {
+                var terminal = new ScrollTestableVirtualTerminal()
+                {
+                    Dock = DockStyle.Fill
+                };
+                form.Controls.Add(terminal);
+                form.Show();
+
+                if (!terminal.TerminalHandleCreated)
+                {
+                    terminal.CreateTerminalHandle();
+                }
+
+                terminal.ReceiveOutput(new string('\n', terminal.Dimensions.Height + 4));
+                Application.DoEvents();
+
+                var maxScroll = terminal.ScrollBar.Value;
+                Assert.That(maxScroll, Is.InRange(1, 9));
+                Assert.That(terminal.ScrollBar.Maximum, Is.GreaterThan(maxScroll));
+
+                terminal.ScrollBar.Value = 0;
+
+                //
+                // Scroll down well past the bottom (10 wheel notches).
+                //
+                SendMessage(
+                    terminal.TerminalWindowHandle,
+                    WM_MOUSEWHEEL,
+                    (IntPtr)(-1200 << 16),
+                    IntPtr.Zero);
+
+                Assert.That(terminal.ScrollBar.Value, Is.EqualTo(maxScroll));
+                Assert.That(terminal.LastUserScrollViewTop, Is.EqualTo(maxScroll));
+
+                form.Close();
+            }
+        }
+
+        [Test]
         public void OnTerminalScrolled_WhenArgumentsOutOfRange()
         {
             using (var form = new Form()
@@ -899,19 +1037,22 @@ namespace Google.Solutions.Terminal.Test.Controls
                     terminal.CreateTerminalHandle();
                 }
 
-                // bufferSize < viewHeight (negative maximum).
+                // bufferSize < viewHeight (negative bufferSize - viewHeight).
                 Assert.DoesNotThrow(() => terminal.InvokeOnTerminalScrolled(0, 30, 10));
-                Assert.That(terminal.ScrollBar.Maximum, Is.Zero);
+                Assert.That(terminal.ScrollBar.LargeChange, Is.EqualTo(30));
+                Assert.That(terminal.ScrollBar.Maximum, Is.EqualTo(29));
                 Assert.That(terminal.ScrollBar.Value, Is.Zero);
 
                 // Negative viewTop.
                 Assert.DoesNotThrow(() => terminal.InvokeOnTerminalScrolled(-5, 30, 100));
-                Assert.That(terminal.ScrollBar.Maximum, Is.EqualTo(70));
+                Assert.That(terminal.ScrollBar.LargeChange, Is.EqualTo(30));
+                Assert.That(terminal.ScrollBar.Maximum, Is.EqualTo(99));
                 Assert.That(terminal.ScrollBar.Value, Is.Zero);
 
                 // viewTop > bufferSize - viewHeight.
                 Assert.DoesNotThrow(() => terminal.InvokeOnTerminalScrolled(999, 30, 100));
-                Assert.That(terminal.ScrollBar.Maximum, Is.EqualTo(70));
+                Assert.That(terminal.ScrollBar.LargeChange, Is.EqualTo(30));
+                Assert.That(terminal.ScrollBar.Maximum, Is.EqualTo(99));
                 Assert.That(terminal.ScrollBar.Value, Is.EqualTo(70));
 
                 form.Close();
