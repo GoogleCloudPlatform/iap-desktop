@@ -25,6 +25,7 @@ using Moq;
 using NUnit.Framework;
 using System;
 using System.Drawing;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -770,6 +771,212 @@ namespace Google.Solutions.Terminal.Test.Controls
             Assert.That(outputRaised, Is.False);
             Assert.That(errorRaised, Is.False);
             Assert.That(closedRaised, Is.False);
+        }
+
+        //---------------------------------------------------------------------
+        // Scrolling.
+        //---------------------------------------------------------------------
+
+        private class ScrollTestableVirtualTerminal : VirtualTerminal
+        {
+            public int UserScrollCount { get; private set; }
+            public int? LastUserScrollViewTop { get; private set; }
+            public bool ThrowOnTerminalScrolled { get; set; }
+            public int ThrownScrollExceptions { get; private set; }
+
+            public VScrollBar ScrollBar
+            {
+                get => this.Controls.OfType<VScrollBar>().Single();
+            }
+
+            public void InvokeOnTerminalScrolled(
+                int viewTop,
+                int viewHeight,
+                int bufferSize)
+            {
+                OnTerminalScrolled(viewTop, viewHeight, bufferSize);
+            }
+
+            protected override void OnTerminalScrolled(
+                int viewTop,
+                int viewHeight,
+                int bufferSize)
+            {
+                if (this.ThrowOnTerminalScrolled)
+                {
+                    this.ThrownScrollExceptions++;
+                    throw new InvalidOperationException("scroll failure");
+                }
+
+                base.OnTerminalScrolled(viewTop, viewHeight, bufferSize);
+            }
+
+            protected override void OnUserScrolled(int viewTop)
+            {
+                this.UserScrollCount++;
+                this.LastUserScrollViewTop = viewTop;
+
+                base.OnUserScrolled(viewTop);
+            }
+        }
+
+        [Test]
+        public void OnTerminalScrolled_DoesNotReenterTerminalUserScroll()
+        {
+            using (var form = new Form()
+            {
+                Size = new Size(800, 600)
+            })
+            {
+                var terminal = new ScrollTestableVirtualTerminal()
+                {
+                    Dock = DockStyle.Fill
+                };
+                form.Controls.Add(terminal);
+                form.Show();
+
+                if (!terminal.TerminalHandleCreated)
+                {
+                    terminal.CreateTerminalHandle();
+                }
+
+                //
+                // Programmatic scrollbar updates from ScrollCallback must not
+                // re-enter TerminalUserScroll, even when Maximum shrinks and
+                // clamps Value (e.g., entering alternate screen buffer).
+                //
+                terminal.InvokeOnTerminalScrolled(50, 30, 100);
+                Assert.That(terminal.ScrollBar.Minimum, Is.Zero);
+                Assert.That(terminal.ScrollBar.Maximum, Is.EqualTo(70));
+                Assert.That(terminal.ScrollBar.Value, Is.EqualTo(50));
+                Assert.That(terminal.UserScrollCount, Is.Zero);
+
+                terminal.InvokeOnTerminalScrolled(0, 30, 30);
+                Assert.That(terminal.ScrollBar.Maximum, Is.Zero);
+                Assert.That(terminal.ScrollBar.Value, Is.Zero);
+                Assert.That(terminal.UserScrollCount, Is.Zero);
+
+                //
+                // Real native ScrollCallback triggered by output must also not
+                // re-enter TerminalUserScroll.
+                //
+                terminal.ReceiveOutput(new string('\n', 80));
+                Application.DoEvents();
+
+                Assert.That(terminal.ScrollBar.Maximum, Is.GreaterThan(0));
+                Assert.That(terminal.ScrollBar.Value, Is.GreaterThan(0));
+                Assert.That(terminal.UserScrollCount, Is.Zero);
+
+                //
+                // User/programmatic scroll still forwards to TerminalUserScroll
+                // exactly once (without re-entering from the resulting callback).
+                //
+                terminal.ScrollBar.Value = 0;
+                Assert.That(terminal.UserScrollCount, Is.EqualTo(1));
+                Assert.That(terminal.LastUserScrollViewTop, Is.Zero);
+
+                form.Close();
+            }
+        }
+
+        [Test]
+        public void OnTerminalScrolled_WhenArgumentsOutOfRange()
+        {
+            using (var form = new Form()
+            {
+                Size = new Size(800, 600)
+            })
+            {
+                var terminal = new ScrollTestableVirtualTerminal()
+                {
+                    Dock = DockStyle.Fill
+                };
+                form.Controls.Add(terminal);
+                form.Show();
+
+                if (!terminal.TerminalHandleCreated)
+                {
+                    terminal.CreateTerminalHandle();
+                }
+
+                // bufferSize < viewHeight (negative maximum).
+                Assert.DoesNotThrow(() => terminal.InvokeOnTerminalScrolled(0, 30, 10));
+                Assert.That(terminal.ScrollBar.Maximum, Is.Zero);
+                Assert.That(terminal.ScrollBar.Value, Is.Zero);
+
+                // Negative viewTop.
+                Assert.DoesNotThrow(() => terminal.InvokeOnTerminalScrolled(-5, 30, 100));
+                Assert.That(terminal.ScrollBar.Maximum, Is.EqualTo(70));
+                Assert.That(terminal.ScrollBar.Value, Is.Zero);
+
+                // viewTop > bufferSize - viewHeight.
+                Assert.DoesNotThrow(() => terminal.InvokeOnTerminalScrolled(999, 30, 100));
+                Assert.That(terminal.ScrollBar.Maximum, Is.EqualTo(70));
+                Assert.That(terminal.ScrollBar.Value, Is.EqualTo(70));
+
+                form.Close();
+            }
+        }
+
+        [Test]
+        public void OnTerminalScrolled_WhenDisposed()
+        {
+            ScrollTestableVirtualTerminal terminal;
+            using (var form = new Form()
+            {
+                Size = new Size(800, 600)
+            })
+            {
+                terminal = new ScrollTestableVirtualTerminal()
+                {
+                    Dock = DockStyle.Fill
+                };
+                form.Controls.Add(terminal);
+                form.Show();
+
+                if (!terminal.TerminalHandleCreated)
+                {
+                    terminal.CreateTerminalHandle();
+                }
+
+                form.Close();
+            }
+
+            Assert.DoesNotThrow(() => terminal.InvokeOnTerminalScrolled(10, 30, 100));
+        }
+
+        [Test]
+        public void ScrollCallback_WhenOnTerminalScrolledThrows()
+        {
+            using (var form = new Form()
+            {
+                Size = new Size(800, 600)
+            })
+            {
+                var terminal = new ScrollTestableVirtualTerminal()
+                {
+                    Dock = DockStyle.Fill
+                };
+                form.Controls.Add(terminal);
+                form.Show();
+
+                if (!terminal.TerminalHandleCreated)
+                {
+                    terminal.CreateTerminalHandle();
+                }
+
+                terminal.ThrowOnTerminalScrolled = true;
+                Assert.DoesNotThrow(() =>
+                {
+                    terminal.ReceiveOutput(new string('\n', 80));
+                    Application.DoEvents();
+                });
+
+                Assert.That(terminal.ThrownScrollExceptions, Is.GreaterThan(0));
+
+                terminal.ThrowOnTerminalScrolled = false;
+                form.Close();
+            }
         }
 
         //---------------------------------------------------------------------

@@ -19,6 +19,7 @@
 // under the License.
 //
 
+using Google.Solutions.Common.Diagnostics;
 using Google.Solutions.Common.Runtime;
 using Google.Solutions.Common.Text;
 using Google.Solutions.Common.Util;
@@ -57,6 +58,7 @@ namespace Google.Solutions.Terminal.Controls
 
         private readonly NativeMethods.WriteCallback writeCallback;
         private readonly NativeMethods.ScrollCallback scrollCallback;
+        private bool isUpdatingScrollBar;
 
         //
         // NB. The Windows Terminal calls the caret "cursor", which can be
@@ -77,7 +79,21 @@ namespace Google.Solutions.Terminal.Controls
             this.scrollBar.Location = new Point(this.Width - this.scrollBar.Width, 0);
 
             this.writeCallback = new NativeMethods.WriteCallback(OnUserInput);
-            this.scrollCallback = new NativeMethods.ScrollCallback(OnTerminalScrolled);
+            this.scrollCallback = new NativeMethods.ScrollCallback((viewTop, viewHeight, bufferSize) =>
+            {
+                try
+                {
+                    OnTerminalScrolled(viewTop, viewHeight, bufferSize);
+                }
+                catch (Exception e)
+                {
+                    //
+                    // Never allow a managed exception to unwind across the
+                    // unmanaged C++ callback boundary.
+                    //
+                    TerminalTraceSource.Log.TraceError(e);
+                }
+            });
 
             this.caretBlinkTimer = new CaretBlinkTimer(
                 this.DesignMode
@@ -387,13 +403,40 @@ namespace Google.Solutions.Terminal.Controls
             int viewHeight,
             int bufferSize)
         {
+            if (this.IsDisposed || this.Disposing || this.scrollBar.IsDisposed)
+            {
+                return;
+            }
+
             //
             // Adjust the scrollbar maximum based on the unseen part, and set the
-            // current position.
+            // current position. Suppress ValueChanged so updating the scrollbar
+            // doesn't re-entrantly call TerminalUserScroll.
             //
-            this.scrollBar.Minimum = 0;
-            this.scrollBar.Maximum = bufferSize - viewHeight;
-            this.scrollBar.Value = viewTop;
+            var maximum = Math.Max(0, bufferSize - viewHeight);
+            var value = Math.Max(0, Math.Min(viewTop, maximum));
+
+            this.isUpdatingScrollBar = true;
+            try
+            {
+                this.scrollBar.Minimum = 0;
+                this.scrollBar.Maximum = maximum;
+                this.scrollBar.Value = value;
+            }
+            finally
+            {
+                this.isUpdatingScrollBar = false;
+            }
+        }
+
+        protected virtual void OnUserScrolled(int viewTop)
+        {
+            if (this.terminal != null && this.CanUseTerminal)
+            {
+                NativeMethods.TerminalUserScroll(
+                    this.terminal,
+                    viewTop);
+            }
         }
 
         /// <summary>
@@ -510,23 +553,11 @@ namespace Google.Solutions.Terminal.Controls
         // Window events.
         //---------------------------------------------------------------------
 
-        private void OnScrollbarScrolled(object sender, ScrollEventArgs e)
-        {
-            if (this.terminal != null && this.CanUseTerminal)
-            {
-                NativeMethods.TerminalUserScroll(
-                    this.terminal,
-                    e.NewValue);
-            }
-        }
-
         private void OnScrollbarValueChanged(object sender, System.EventArgs e)
         {
-            if (this.terminal != null && this.CanUseTerminal)
+            if (!this.isUpdatingScrollBar)
             {
-                NativeMethods.TerminalUserScroll(
-                    this.terminal,
-                    this.scrollBar.Value);
+                OnUserScrolled(this.scrollBar.Value);
             }
         }
 
