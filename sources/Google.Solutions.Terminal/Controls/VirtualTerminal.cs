@@ -25,6 +25,7 @@ using Google.Solutions.Common.Util;
 using Google.Solutions.Mvvm.Controls;
 using Google.Solutions.Mvvm.Interop;
 using Google.Solutions.Mvvm.Theme;
+using Google.Solutions.Platform.Interop;
 using Google.Solutions.Platform.IO;
 using System;
 using System.ComponentModel;
@@ -50,7 +51,7 @@ namespace Google.Solutions.Terminal.Controls
         private IntPtr terminalHwnd;
         private SubclassCallback? terminalSubclass;
 
-        private PseudoTerminalSize dimensions;
+        private PseudoTerminalSize dimensions = PseudoTerminalSize.Default;
         private VirtualTerminalBinding? deviceBinding;
 
         private readonly NativeMethods.WriteCallback writeCallback;
@@ -616,43 +617,49 @@ namespace Google.Solutions.Terminal.Controls
 
         protected override void OnResize(EventArgs e)
         {
-            if (this.Width == 0 || this.Height == 0)
-            {
-                //
-                // This happens when the window is being minimized.
-                // We can ignore that.
-                //
-                return;
-            }
+            var terminalWidth = this.Width - SystemInformation.VerticalScrollBarWidth;
+            var terminalHeight = this.Height;
 
             //
-            // Notify terminal so that it can adjust dimensions.
+            // Notify terminal so that it can adjust dimensions, unless the
+            // window is minimized or narrower than the scrollbar.
             //
-            if (this.terminal != null && this.CanUseTerminal)
+            if (terminalWidth > 0 &&
+                terminalHeight > 0 &&
+                this.terminal != null &&
+                this.CanUseTerminal)
             {
-                var scrollbarWidth = SystemInformation.VerticalScrollBarWidth;
-
                 var hr = NativeMethods.TerminalTriggerResize(
                     this.terminal,
-                    (int)this.Width - scrollbarWidth,
-                    (int)this.Height,
+                    terminalWidth,
+                    terminalHeight,
                     out var dimensions);
-                if (hr != 0)
+                if (hr == HRESULT.E_INVALIDARG)
+                {
+                    //
+                    // The control is too small to fit a single character cell
+                    // (or exceeds the terminal's supported bounds). Keep the
+                    // previous dimensions.
+                    //
+                }
+                else if (hr != HRESULT.S_OK)
                 {
                     throw VirtualTerminalException.FromHresult(
                         hr,
                         "Adjusting terminal size failed");
                 }
+                else if (dimensions.X > 0 && dimensions.Y > 0)
+                {
+                    Debug.Assert(dimensions.X <= ushort.MaxValue);
+                    Debug.Assert(dimensions.Y <= ushort.MaxValue);
 
-                Debug.Assert(dimensions.X <= ushort.MaxValue);
-                Debug.Assert(dimensions.Y <= ushort.MaxValue);
+                    this.Dimensions = new PseudoTerminalSize(
+                        (ushort)dimensions.X,
+                        (ushort)dimensions.Y);
 
-                this.Dimensions = new PseudoTerminalSize(
-                    (ushort)dimensions.X,
-                    (ushort)dimensions.Y);
-
-                Debug.Assert(this.Dimensions.Width > 0);
-                Debug.Assert(this.Dimensions.Height > 0);
+                    Debug.Assert(this.Dimensions.Width > 0);
+                    Debug.Assert(this.Dimensions.Height > 0);
+                }
             }
 
             base.OnResize(e);

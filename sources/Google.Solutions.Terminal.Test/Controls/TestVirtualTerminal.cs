@@ -331,7 +331,7 @@ namespace Google.Solutions.Terminal.Test.Controls
         }
 
         [Test]
-        public void Dimensions_WhenMinimized_KeepsDimensions()
+        public void Dimensions_WhenMinimized()
         {
             using (var form = TerminalForm.Create())
             {
@@ -344,6 +344,106 @@ namespace Google.Solutions.Terminal.Test.Controls
 
                 form.WindowState = FormWindowState.Normal;
                 Assert.That(form.VirtualTerminal.Dimensions, Is.EqualTo(dimensions));
+
+                form.Close();
+            }
+        }
+
+        [Test]
+        public void Dimensions_WhenResizedNarrowerThanScrollbar()
+        {
+            using (var form = TerminalForm.Create())
+            {
+                form.Show();
+
+                //
+                // Undock so the control can be resized smaller than the
+                // Win32 minimum tracking width of a top-level Form.
+                //
+                form.VirtualTerminal.Dock = DockStyle.None;
+                form.VirtualTerminal.Size = new Size(600, 400);
+
+                var dimensions = form.VirtualTerminal.Dimensions;
+                var scrollbarWidth = SystemInformation.VerticalScrollBarWidth;
+
+                //
+                // Exact scrollbar width (terminalWidth == 0), narrower
+                // (terminalWidth < 0), and zero height.
+                //
+                form.VirtualTerminal.Size = new Size(scrollbarWidth, 100);
+                Assert.That(form.VirtualTerminal.Width, Is.EqualTo(scrollbarWidth));
+                Assert.That(form.VirtualTerminal.Dimensions, Is.EqualTo(dimensions));
+
+                form.VirtualTerminal.Size = new Size(1, 100);
+                Assert.That(form.VirtualTerminal.Width, Is.EqualTo(1));
+                Assert.That(form.VirtualTerminal.Dimensions, Is.EqualTo(dimensions));
+
+                form.VirtualTerminal.Size = new Size(100, 0);
+                Assert.That(form.VirtualTerminal.Height, Is.Zero);
+                Assert.That(form.VirtualTerminal.Dimensions, Is.EqualTo(dimensions));
+
+                //
+                // Subsequent valid resize still updates dimensions.
+                //
+                form.VirtualTerminal.Size = new Size(300, 200);
+                Assert.That(form.VirtualTerminal.Dimensions.Width, Is.GreaterThan(0));
+                Assert.That(form.VirtualTerminal.Dimensions.Height, Is.GreaterThan(0));
+                Assert.That(form.VirtualTerminal.Dimensions.Width, Is.LessThan(dimensions.Width));
+                Assert.That(form.VirtualTerminal.Dimensions.Height, Is.LessThan(dimensions.Height));
+
+                form.Close();
+            }
+        }
+
+        [Test]
+        public void Dimensions_WhenResizedSmallerThanSingleCell()
+        {
+            using (var form = TerminalForm.Create())
+            {
+                form.Show();
+
+                var scrollbarWidth = SystemInformation.VerticalScrollBarWidth;
+                form.VirtualTerminal.Dock = DockStyle.None;
+
+                //
+                // Positive terminal pixel area, but smaller than a single cell.
+                //
+                form.VirtualTerminal.Size = new Size(scrollbarWidth + 1, 1);
+
+                Assert.That(form.VirtualTerminal.Dimensions.Width, Is.GreaterThan(0));
+                Assert.That(form.VirtualTerminal.Dimensions.Height, Is.GreaterThan(0));
+
+                form.Close();
+            }
+        }
+
+        [Test]
+        public void Dimensions_WhenHandleCreatedWhileNarrow()
+        {
+            using (var form = new Form()
+            {
+                Size = new Size(800, 600)
+            })
+            {
+                var terminal = new VirtualTerminal()
+                {
+                    Dock = DockStyle.None,
+                    Size = new Size(1, 100)
+                };
+                form.Controls.Add(terminal);
+                form.Show();
+
+                if (!terminal.TerminalHandleCreated)
+                {
+                    terminal.CreateTerminalHandle();
+                }
+
+                Assert.That(terminal.Dimensions, Is.EqualTo(PseudoTerminalSize.Default));
+
+                terminal.Size = new Size(400, 300);
+                Assert.That(terminal.Dimensions.Width, Is.GreaterThan(0));
+                Assert.That(terminal.Dimensions.Height, Is.GreaterThan(0));
+                Assert.That(terminal.Dimensions.Width, Is.LessThan(PseudoTerminalSize.Default.Width));
 
                 form.Close();
             }
