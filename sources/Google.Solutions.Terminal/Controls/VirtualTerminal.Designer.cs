@@ -28,19 +28,6 @@ namespace Google.Solutions.Terminal.Controls
         /// </summary>
         private System.ComponentModel.IContainer components = null;
 
-        /// <summary> 
-        /// Clean up any resources being used.
-        /// </summary>
-        /// <param name="disposing">true if managed resources should be disposed; otherwise, false.</param>
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing && (components != null))
-            {
-                components.Dispose();
-            }
-            base.Dispose(disposing);
-        }
-
         #region Component Designer generated code
 
         /// <summary> 
@@ -50,13 +37,12 @@ namespace Google.Solutions.Terminal.Controls
         private void InitializeComponent()
         {
             this.components = new System.ComponentModel.Container();
-            this.caretBlinkTimer = new System.Windows.Forms.Timer(this.components);
             this.scrollBar = new System.Windows.Forms.VScrollBar();
             this.SuspendLayout();
             // 
             // scrollBar
             // 
-            this.scrollBar.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
+            this.scrollBar.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom)
             | System.Windows.Forms.AnchorStyles.Right)));
             this.scrollBar.Location = new System.Drawing.Point(112, 0);
             this.scrollBar.Name = "scrollBar";
@@ -77,7 +63,6 @@ namespace Google.Solutions.Terminal.Controls
         }
         #endregion
 
-        private System.Windows.Forms.Timer caretBlinkTimer;
         private System.Windows.Forms.VScrollBar scrollBar;
     }
 }

@@ -450,6 +450,128 @@ namespace Google.Solutions.Terminal.Test.Controls
         }
 
         //---------------------------------------------------------------------
+        // Caret blink timer.
+        //---------------------------------------------------------------------
+
+        [Test]
+        public void CaretBlinkTimer_WhenBlinkTimeIsZeroOrInfinite_DisablesTimer()
+        {
+            using (var zeroTimer = new VirtualTerminal.CaretBlinkTimer(0, () => { }))
+            {
+                Assert.That(zeroTimer.Interval, Is.Zero);
+                Assert.That(zeroTimer.IsEnabled, Is.False);
+
+                zeroTimer.Start();
+                Assert.That(zeroTimer.IsEnabled, Is.False);
+
+                zeroTimer.Restart();
+                Assert.That(zeroTimer.IsEnabled, Is.False);
+            }
+
+            using (var infiniteTimer = new VirtualTerminal.CaretBlinkTimer(uint.MaxValue, () => { }))
+            {
+                Assert.That(infiniteTimer.Interval, Is.Zero);
+                Assert.That(infiniteTimer.IsEnabled, Is.False);
+
+                infiniteTimer.Start();
+                Assert.That(infiniteTimer.IsEnabled, Is.False);
+
+                infiniteTimer.Restart();
+                Assert.That(infiniteTimer.IsEnabled, Is.False);
+            }
+        }
+
+        [Test]
+        public void CaretBlinkTimer_WhenBlinkTimeExceedsIntMax_ClampsInterval()
+        {
+            using (var timer = new VirtualTerminal.CaretBlinkTimer((uint)int.MaxValue + 1, () => { }))
+            {
+                Assert.That(timer.Interval, Is.EqualTo(int.MaxValue));
+                Assert.That(timer.IsEnabled, Is.False);
+            }
+        }
+
+        [Test]
+        public void CaretBlinkTimer_WhenValidBlinkTime_StartsRestartsAndStops()
+        {
+            using (var timer = new VirtualTerminal.CaretBlinkTimer(500, () => { }))
+            {
+                Assert.That(timer.Interval, Is.EqualTo(500));
+                Assert.That(timer.IsEnabled, Is.False);
+
+                timer.Start();
+                Assert.That(timer.IsEnabled, Is.True);
+
+                timer.Restart();
+                Assert.That(timer.IsEnabled, Is.True);
+
+                timer.Stop();
+                Assert.That(timer.IsEnabled, Is.False);
+            }
+        }
+
+        [Test]
+        public void CaretBlinkTimer_WhenCreatedUnfocused_IsStopped()
+        {
+            using (var terminal = new VirtualTerminal())
+            {
+                Assert.That(terminal.BlinkTimer.IsEnabled, Is.False);
+            }
+
+            using (var form = TerminalForm.Create())
+            {
+                Assert.That(form.VirtualTerminal.BlinkTimer.IsEnabled, Is.False);
+            }
+
+            using (var form = new Form()
+            {
+                Size = new Size(800, 600)
+            })
+            {
+                var button = new Button()
+                {
+                    TabIndex = 0
+                };
+                var terminal = new VirtualTerminal()
+                {
+                    TabIndex = 1,
+                    Dock = DockStyle.Fill
+                };
+                form.Controls.Add(button);
+                form.Controls.Add(terminal);
+                form.Show();
+
+                if (!terminal.TerminalHandleCreated)
+                {
+                    terminal.CreateTerminalHandle();
+                }
+
+                Assert.That(terminal.BlinkTimer.IsEnabled, Is.False);
+
+                form.Close();
+            }
+        }
+
+        [Test]
+        public void CaretBlinkTimer_WhenKeyPressed_StartsTimer()
+        {
+            using (var form = TerminalForm.Create())
+            {
+                form.Show();
+
+                Assume.That(form.VirtualTerminal.BlinkTimer.Interval, Is.GreaterThan(0));
+
+                form.VirtualTerminal.BlinkTimer.Stop();
+                Assert.That(form.VirtualTerminal.BlinkTimer.IsEnabled, Is.False);
+
+                form.VirtualTerminal.SimulateKey(Keys.A);
+                Assert.That(form.VirtualTerminal.BlinkTimer.IsEnabled, Is.True);
+
+                form.Close();
+            }
+        }
+
+        //---------------------------------------------------------------------
         // SanitizeTextForPasting.
         //---------------------------------------------------------------------
 

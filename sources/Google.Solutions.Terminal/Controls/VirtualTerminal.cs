@@ -50,6 +50,7 @@ namespace Google.Solutions.Terminal.Controls
         private TerminalSafeHandle? terminal = null;
         private IntPtr terminalHwnd;
         private SubclassCallback? terminalSubclass;
+        private readonly CaretBlinkTimer caretBlinkTimer;
 
         private PseudoTerminalSize dimensions = PseudoTerminalSize.Default;
         private VirtualTerminalBinding? deviceBinding;
@@ -78,31 +79,17 @@ namespace Google.Solutions.Terminal.Controls
             this.writeCallback = new NativeMethods.WriteCallback(OnUserInput);
             this.scrollCallback = new NativeMethods.ScrollCallback(OnTerminalScrolled);
 
-            if (this.DesignMode)
-            {
-                return;
-            }
-
-            var blinkTime = NativeMethods.GetCaretBlinkTime();
-            if (blinkTime == uint.MaxValue)
-            {
-                //
-                // Caret does not blink.
-                //
-            }
-            else
-            {
-                this.caretBlinkTimer.Tick += (_, __) =>
+            this.caretBlinkTimer = new CaretBlinkTimer(
+                this.DesignMode 
+                    ? uint.MaxValue 
+                    : NativeMethods.GetCaretBlinkTime(),
+                () =>
                 {
                     if (this.terminal != null && this.CanUseTerminal)
                     {
                         NativeMethods.TerminalBlinkCursor(this.terminal);
                     }
-                };
-
-                this.caretBlinkTimer.Interval = (int)blinkTime;
-                this.caretBlinkTimer.Start();
-            }
+                });
         }
 
         /// <summary>
@@ -216,6 +203,7 @@ namespace Google.Solutions.Terminal.Controls
             }
             else
             {
+                this.caretBlinkTimer.Stop();
                 NativeMethods.TerminalSetCursorVisible(this.terminal, false);
             }
         }
@@ -675,6 +663,17 @@ namespace Google.Solutions.Terminal.Controls
             base.DestroyHandle();
         }
 
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                this.caretBlinkTimer.Dispose();
+                this.components?.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+
         protected override void OnGotFocus(EventArgs e)
         {
             if (this.DesignMode)
@@ -929,7 +928,7 @@ namespace Google.Solutions.Terminal.Controls
                         var keyParams = new WmKeyUpDownParams(m);
 
                         NativeMethods.TerminalSetCursorVisible(terminalHandle, true);
-                        this.caretBlinkTimer.Start();
+                        this.caretBlinkTimer.Restart();
 
                         if (IsAcceleratorForCopyingCurrentSelection((Keys)keyParams.VirtualKey) &&
                             NativeMethods.TerminalIsSelectionActive(terminalHandle))
@@ -1152,6 +1151,11 @@ namespace Google.Solutions.Terminal.Controls
             get => this.terminal != null;
         }
 
+        internal CaretBlinkTimer BlinkTimer
+        {
+            get => this.caretBlinkTimer;
+        }
+
         internal void SimulateKey(Keys keyCode)
         {
             Debug.Assert(!this.InvokeRequired, "Must be called on GUI thread");
@@ -1173,6 +1177,70 @@ namespace Google.Solutions.Terminal.Controls
         {
             Debug.Assert(!this.InvokeRequired, "Must be called on GUI thread");
             OnUserInput(data);
+        }
+
+        //---------------------------------------------------------------------
+        // Caret blink timer.
+        //---------------------------------------------------------------------
+
+        internal sealed class CaretBlinkTimer : IDisposable
+        {
+            private readonly Timer? timer;
+
+            public bool IsEnabled
+            {
+                get => this.timer != null && this.timer.Enabled;
+            }
+
+            public int Interval
+            {
+                get => this.timer?.Interval ?? 0;
+            }
+
+            public CaretBlinkTimer(uint blinkTime, Action onBlink)
+            {
+                onBlink.ExpectNotNull(nameof(onBlink));
+
+                if (blinkTime == 0 || blinkTime == uint.MaxValue)
+                {
+                    //
+                    // Caret does not blink (or querying the system setting failed).
+                    //
+                    this.timer = null;
+                }
+                else
+                {
+                    this.timer = new Timer()
+                    {
+                        Interval = (int)Math.Min(blinkTime, (uint)int.MaxValue)
+                    };
+                    this.timer.Tick += (_, __) => onBlink();
+                }
+            }
+
+            public void Start()
+            {
+                this.timer?.Start();
+            }
+
+            public void Stop()
+            {
+                this.timer?.Stop();
+            }
+
+            public void Restart()
+            {
+                if (this.timer != null)
+                {
+                    this.timer.Stop();
+                    this.timer.Start();
+                }
+            }
+
+            public void Dispose()
+            {
+                this.timer?.Dispose();
+            }
         }
     }
 }
