@@ -572,6 +572,88 @@ namespace Google.Solutions.Terminal.Test.Controls
         }
 
         //---------------------------------------------------------------------
+        // Focus.
+        //---------------------------------------------------------------------
+
+        private class FocusTestableVirtualTerminal : VirtualTerminal
+        {
+            public void InvokeOnGotFocus()
+            {
+                OnGotFocus(EventArgs.Empty);
+            }
+        }
+
+        [Test]
+        public void OnGotFocus_WhenHandleNotCreatedOrDestroyed()
+        {
+            using (var terminal = new FocusTestableVirtualTerminal())
+            {
+                var gotFocusRaised = false;
+                terminal.GotFocus += (_, __) => gotFocusRaised = true;
+
+                Assert.DoesNotThrow(() => terminal.InvokeOnGotFocus());
+                Assert.That(gotFocusRaised, Is.True);
+            }
+
+            FocusTestableVirtualTerminal disposedTerminal;
+            using (var form = new Form()
+            {
+                Size = new Size(800, 600)
+            })
+            {
+                disposedTerminal = new FocusTestableVirtualTerminal()
+                {
+                    Dock = DockStyle.Fill
+                };
+                form.Controls.Add(disposedTerminal);
+                form.Show();
+
+                if (!disposedTerminal.TerminalHandleCreated)
+                {
+                    disposedTerminal.CreateTerminalHandle();
+                }
+
+                form.Close();
+            }
+
+            Assert.DoesNotThrow(() => disposedTerminal.InvokeOnGotFocus());
+        }
+
+        [Test]
+        public void OnGotFocus_WhenTriggeredDuringThemeChangedInHandleCreation()
+        {
+            using (var form = new Form()
+            {
+                Size = new Size(800, 600)
+            })
+            {
+                var terminal = new FocusTestableVirtualTerminal()
+                {
+                    Dock = DockStyle.Fill
+                };
+
+                var themeChangedCalled = false;
+                terminal.ThemeChanged += (_, __) =>
+                {
+                    themeChangedCalled = true;
+                    terminal.InvokeOnGotFocus();
+                };
+
+                form.Controls.Add(terminal);
+                form.Show();
+
+                if (!terminal.TerminalHandleCreated)
+                {
+                    terminal.CreateTerminalHandle();
+                }
+
+                Assert.That(themeChangedCalled, Is.True);
+
+                form.Close();
+            }
+        }
+
+        //---------------------------------------------------------------------
         // SanitizeTextForPasting.
         //---------------------------------------------------------------------
 

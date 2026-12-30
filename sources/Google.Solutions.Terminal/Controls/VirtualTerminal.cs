@@ -80,8 +80,8 @@ namespace Google.Solutions.Terminal.Controls
             this.scrollCallback = new NativeMethods.ScrollCallback(OnTerminalScrolled);
 
             this.caretBlinkTimer = new CaretBlinkTimer(
-                this.DesignMode 
-                    ? uint.MaxValue 
+                this.DesignMode
+                    ? uint.MaxValue
                     : NativeMethods.GetCaretBlinkTime(),
                 () =>
                 {
@@ -676,16 +676,10 @@ namespace Google.Solutions.Terminal.Controls
 
         protected override void OnGotFocus(EventArgs e)
         {
-            if (this.DesignMode)
+            if (this.CanUseTerminal && this.terminalSubclass != null)
             {
-                return;
+                NativeMethods.SetFocus(this.terminalSubclass.WindowHandle);
             }
-
-            Debug.Assert(this.terminalSubclass != null);
-            Debug.Assert(this.terminal != null);
-
-            Debug.Assert(this.terminalSubclass != null);
-            NativeMethods.SetFocus(this.terminalSubclass!.WindowHandle);
 
             base.OnGotFocus(e);
         }
