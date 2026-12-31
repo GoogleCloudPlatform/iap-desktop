@@ -775,6 +775,71 @@ namespace Google.Solutions.Terminal.Test.Controls
         }
 
         //---------------------------------------------------------------------
+        // ReceiveOutput.
+        //---------------------------------------------------------------------
+
+        [Test]
+        public void ReceiveOutput_WhenDataContainsEmbeddedNuls_DoesNotTruncate()
+        {
+            using (var form = new Form()
+            {
+                Size = new Size(800, 600)
+            })
+            {
+                var terminal = new ScrollTestableVirtualTerminal()
+                {
+                    Dock = DockStyle.Fill
+                };
+                form.Controls.Add(terminal);
+                form.Show();
+
+                if (!terminal.TerminalHandleCreated)
+                {
+                    terminal.CreateTerminalHandle();
+                }
+
+                string? outputEventData = null;
+                terminal.Output += (_, args) => outputEventData = args.Data;
+
+                //
+                // Embedded NUL before newlines: if TerminalSendOutput truncated
+                // at '\0', no newlines would reach the terminal and the
+                // scrollbar would stay at 0.
+                //
+                var middleNul = "prefix\0" + new string('\n', terminal.Dimensions.Height + 5);
+                terminal.ReceiveOutput(middleNul);
+                Application.DoEvents();
+
+                Assert.That(outputEventData, Is.EqualTo(middleNul));
+                Assert.That(terminal.ScrollBar.Value, Is.GreaterThanOrEqualTo(5));
+
+                //
+                // Leading, consecutive, and trailing NULs interleaved with
+                // newlines: all 3 newlines must scroll the terminal by 3 lines.
+                //
+                var scrollBefore = terminal.ScrollBar.Value;
+                terminal.ReceiveOutput("\0\n\0\0\n\0\n\0");
+                Application.DoEvents();
+
+                Assert.That(terminal.ScrollBar.Value, Is.EqualTo(scrollBefore + 3));
+
+                //
+                // NUL-only chunk should be a no-op for the native terminal
+                // while still raising Output.
+                //
+                scrollBefore = terminal.ScrollBar.Value;
+                outputEventData = null;
+                terminal.ReceiveOutput("\0\0\0");
+                Application.DoEvents();
+
+                Assert.That(outputEventData, Is.EqualTo("\0\0\0"));
+                Assert.That(terminal.ScrollBar.Value, Is.EqualTo(scrollBefore));
+
+                form.Close();
+            }
+        }
+
+        //---------------------------------------------------------------------
         // Scrolling.
         //---------------------------------------------------------------------
 
@@ -1337,6 +1402,62 @@ namespace Google.Solutions.Terminal.Test.Controls
             Assert.That(
                 terminal.SanitizeTextForPasting("\u00ABThis\u00BB\r\nand that\n"),
                 Is.EqualTo("\u001b[200~\u00ABThis\u00BB\rand that\u001b[201~"));
+        }
+
+        [Test]
+        public void SanitizeTextForPasting_BracketedPasting_MultiLineLfOnly()
+        {
+            using (var terminal = new VirtualTerminal()
+            {
+                EnableBracketedPaste = false,
+                EnableTypographicQuoteConversion = false,
+            })
+            {
+                Assert.That(
+                    terminal.SanitizeTextForPasting("first\nsecond\n"),
+                    Is.EqualTo("first\rsecond"));
+
+                terminal.EnableBracketedPaste = true;
+
+                Assert.That(
+                    terminal.SanitizeTextForPasting("first\nsecond\n"),
+                    Is.EqualTo("\u001b[200~first\rsecond\u001b[201~"));
+                Assert.That(
+                    terminal.SanitizeTextForPasting("one\r\ntwo\nthree\n"),
+                    Is.EqualTo("\u001b[200~one\rtwo\rthree\u001b[201~"));
+            }
+        }
+
+        [Test]
+        public void SanitizeTextForPasting_StripsControlCharactersAndPreventsBracketedPasteBreakout()
+        {
+            using (var terminal = new VirtualTerminal()
+            {
+                EnableBracketedPaste = true,
+                EnableTypographicQuoteConversion = false,
+            })
+            {
+                // 7-bit ESC[201~ breakout attempt.
+                Assert.That(
+                    terminal.SanitizeTextForPasting("line1\u001b[201~\nline2\n"),
+                    Is.EqualTo("\u001b[200~line1[201~\rline2\u001b[201~"));
+
+                // Nested ESC[201~ reassembly attempt.
+                Assert.That(
+                    terminal.SanitizeTextForPasting("line1\u001b[\u001b[201~201~\nline2"),
+                    Is.EqualTo("\u001b[200~line1[[201~201~\rline2\u001b[201~"));
+
+                // 8-bit C1 CSI (0x9B) breakout attempt.
+                Assert.That(
+                    terminal.SanitizeTextForPasting("line1\u009b201~\nline2"),
+                    Is.EqualTo("\u001b[200~line1201~\rline2\u001b[201~"));
+
+                // Other C0/C1 control characters stripped, tabs and Unicode preserved,
+                // trailing whitespace before a control character still trimmed.
+                Assert.That(
+                    terminal.SanitizeTextForPasting("\t\u0003hello\0\u00ABworld\u00BB\u007f \n\u0007"),
+                    Is.EqualTo("\thello\u00ABworld\u00BB"));
+            }
         }
     }
 

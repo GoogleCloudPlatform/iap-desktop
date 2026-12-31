@@ -32,6 +32,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows.Forms;
 
 namespace Google.Solutions.Terminal.Controls
@@ -121,10 +122,29 @@ namespace Google.Solutions.Terminal.Controls
             }
 
             //
-            // Sanitize the CRLFs here, because most applications (incl. bash)
-            // will otherwise interpret a CRLF as two line breaks.
+            // Normalize CRLF and LF line breaks to CR, because most applications
+            // (incl. bash) expect CR and would otherwise interpret CRLF as two
+            // line breaks or miss LF-only multi-line bracketed paste.
             //
-            text = text.Replace("\r\n", "\r");
+            text = text
+                .Replace("\r\n", "\r")
+                .Replace("\n", "\r");
+
+            //
+            // Strip C0/C1 control characters (other than tab and CR) to prevent
+            // escape-sequence injection and bracketed-paste breakout (e.g.
+            // embedded ESC[201~ or C1 CSI 201~).
+            //
+            var filtered = new StringBuilder(text.Length);
+            foreach (var c in text)
+            {
+                if (!char.IsControl(c) || c == '\t' || c == '\r')
+                {
+                    filtered.Append(c);
+                }
+            }
+
+            text = filtered.ToString();
 
             //
             // Remove excess whitespace at end. Keep leading whitespace
@@ -537,9 +557,22 @@ namespace Google.Solutions.Terminal.Controls
                 return;
             }
 
-            if (this.terminal != null && this.CanUseTerminal)
+            if (this.terminal != null && this.CanUseTerminal && !string.IsNullOrEmpty(data))
             {
-                NativeMethods.TerminalSendOutput(this.terminal, data);
+                //
+                // TerminalSendOutput takes a NUL-terminated LPCWSTR, so any
+                // embedded NUL would truncate the remainder of the chunk.
+                // In VT100/Windows Terminal, NUL is a no-op padding character,
+                // so strip embedded NULs before sending to native code.
+                //
+                var output = data.IndexOf('\0') >= 0
+                    ? data.Replace("\0", string.Empty)
+                    : data;
+
+                if (output.Length > 0)
+                {
+                    NativeMethods.TerminalSendOutput(this.terminal, output);
+                }
             }
 
             this.Output?.Invoke(this, new VirtualTerminalOutputEventArgs(data));
