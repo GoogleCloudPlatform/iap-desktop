@@ -775,6 +775,71 @@ namespace Google.Solutions.Terminal.Test.Controls
         }
 
         //---------------------------------------------------------------------
+        // ReceiveOutput.
+        //---------------------------------------------------------------------
+
+        [Test]
+        public void ReceiveOutput_WhenDataContainsEmbeddedNuls_DoesNotTruncate()
+        {
+            using (var form = new Form()
+            {
+                Size = new Size(800, 600)
+            })
+            {
+                var terminal = new ScrollTestableVirtualTerminal()
+                {
+                    Dock = DockStyle.Fill
+                };
+                form.Controls.Add(terminal);
+                form.Show();
+
+                if (!terminal.TerminalHandleCreated)
+                {
+                    terminal.CreateTerminalHandle();
+                }
+
+                string? outputEventData = null;
+                terminal.Output += (_, args) => outputEventData = args.Data;
+
+                //
+                // Embedded NUL before newlines: if TerminalSendOutput truncated
+                // at '\0', no newlines would reach the terminal and the
+                // scrollbar would stay at 0.
+                //
+                var middleNul = "prefix\0" + new string('\n', terminal.Dimensions.Height + 5);
+                terminal.ReceiveOutput(middleNul);
+                Application.DoEvents();
+
+                Assert.That(outputEventData, Is.EqualTo(middleNul));
+                Assert.That(terminal.ScrollBar.Value, Is.GreaterThanOrEqualTo(5));
+
+                //
+                // Leading, consecutive, and trailing NULs interleaved with
+                // newlines: all 3 newlines must scroll the terminal by 3 lines.
+                //
+                var scrollBefore = terminal.ScrollBar.Value;
+                terminal.ReceiveOutput("\0\n\0\0\n\0\n\0");
+                Application.DoEvents();
+
+                Assert.That(terminal.ScrollBar.Value, Is.EqualTo(scrollBefore + 3));
+
+                //
+                // NUL-only chunk should be a no-op for the native terminal
+                // while still raising Output.
+                //
+                scrollBefore = terminal.ScrollBar.Value;
+                outputEventData = null;
+                terminal.ReceiveOutput("\0\0\0");
+                Application.DoEvents();
+
+                Assert.That(outputEventData, Is.EqualTo("\0\0\0"));
+                Assert.That(terminal.ScrollBar.Value, Is.EqualTo(scrollBefore));
+
+                form.Close();
+            }
+        }
+
+        //---------------------------------------------------------------------
         // Scrolling.
         //---------------------------------------------------------------------
 

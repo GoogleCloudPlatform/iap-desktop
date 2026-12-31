@@ -537,9 +537,22 @@ namespace Google.Solutions.Terminal.Controls
                 return;
             }
 
-            if (this.terminal != null && this.CanUseTerminal)
+            if (this.terminal != null && this.CanUseTerminal && !string.IsNullOrEmpty(data))
             {
-                NativeMethods.TerminalSendOutput(this.terminal, data);
+                //
+                // TerminalSendOutput takes a NUL-terminated LPCWSTR, so any
+                // embedded NUL would truncate the remainder of the chunk.
+                // In VT100/Windows Terminal, NUL is a no-op padding character,
+                // so strip embedded NULs before sending to native code.
+                //
+                var output = data.IndexOf('\0') >= 0
+                    ? data.Replace("\0", string.Empty)
+                    : data;
+
+                if (output.Length > 0)
+                {
+                    NativeMethods.TerminalSendOutput(this.terminal, output);
+                }
             }
 
             this.Output?.Invoke(this, new VirtualTerminalOutputEventArgs(data));
