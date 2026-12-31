@@ -19,12 +19,13 @@
 // under the License.
 //
 
-using Google.Solutions.Common.Runtime;
+using Google.Solutions.Common.Diagnostics;
 using Google.Solutions.Common.Text;
 using Google.Solutions.Common.Util;
 using Google.Solutions.Mvvm.Controls;
 using Google.Solutions.Mvvm.Interop;
 using Google.Solutions.Mvvm.Theme;
+using Google.Solutions.Platform.Interop;
 using Google.Solutions.Platform.IO;
 using System;
 using System.ComponentModel;
@@ -49,12 +50,14 @@ namespace Google.Solutions.Terminal.Controls
         private TerminalSafeHandle? terminal = null;
         private IntPtr terminalHwnd;
         private SubclassCallback? terminalSubclass;
+        private readonly CaretBlinkTimer caretBlinkTimer;
 
-        private PseudoTerminalSize dimensions;
+        private PseudoTerminalSize dimensions = PseudoTerminalSize.Default;
         private VirtualTerminalBinding? deviceBinding;
 
         private readonly NativeMethods.WriteCallback writeCallback;
         private readonly NativeMethods.ScrollCallback scrollCallback;
+        private bool isUpdatingScrollBar;
 
         //
         // NB. The Windows Terminal calls the caret "cursor", which can be
@@ -75,33 +78,33 @@ namespace Google.Solutions.Terminal.Controls
             this.scrollBar.Location = new Point(this.Width - this.scrollBar.Width, 0);
 
             this.writeCallback = new NativeMethods.WriteCallback(OnUserInput);
-            this.scrollCallback = new NativeMethods.ScrollCallback(OnTerminalScrolled);
+            this.scrollCallback = new NativeMethods.ScrollCallback((viewTop, viewHeight, bufferSize) =>
+            {
+                try
+                {
+                    OnTerminalScrolled(viewTop, viewHeight, bufferSize);
+                }
+                catch (Exception e)
+                {
+                    //
+                    // Never allow a managed exception to unwind across the
+                    // unmanaged C++ callback boundary.
+                    //
+                    TerminalTraceSource.Log.TraceError(e);
+                }
+            });
 
-            if (this.DesignMode)
-            {
-                return;
-            }
-
-            var blinkTime = NativeMethods.GetCaretBlinkTime();
-            if (blinkTime == uint.MaxValue)
-            {
-                //
-                // Caret does not blink.
-                //
-            }
-            else
-            {
-                this.caretBlinkTimer.Tick += (_, __) =>
+            this.caretBlinkTimer = new CaretBlinkTimer(
+                this.DesignMode
+                    ? uint.MaxValue
+                    : NativeMethods.GetCaretBlinkTime(),
+                () =>
                 {
                     if (this.terminal != null && this.CanUseTerminal)
                     {
                         NativeMethods.TerminalBlinkCursor(this.terminal);
                     }
-                };
-
-                this.caretBlinkTimer.Interval = (int)blinkTime;
-                this.caretBlinkTimer.Start();
-            }
+                });
         }
 
         /// <summary>
@@ -170,53 +173,102 @@ namespace Google.Solutions.Terminal.Controls
             }
 
             //
+            // Accessing this.Handle creates the WinForms handle if needed,
+            // which invokes OnHandleCreated -> CreateTerminalHandle()
+            // re-entrantly. Return if that call already created the terminal.
+            //
+            var parentHandle = this.Handle;
+            if (this.terminal != null)
+            {
+                return;
+            }
+
+            //
+            // Reset per-handle state in case the WinForms handle is being
+            // recreated after DestroyHandle() or a prior WM_DESTROY.
+            //
+            this.terminalWindowDestructionBegun = false;
+            this.ignoreWmCharBecauseOfAccelerator = false;
+            this.currentSubclassedMessage = null;
+
+            //
             // Create terminal. This loads the native DLL if it's the first time.
             //
             var hr = NativeMethods.CreateTerminal(
-                this.Handle,
-                out this.terminalHwnd,
-                out this.terminal);
+                parentHandle,
+                out var hwnd,
+                out var terminalHandle);
             if (hr != 0)
             {
+                terminalHandle?.Dispose();
                 throw VirtualTerminalException.FromHresult(
                     hr,
                     "Allocating a terminal failed");
             }
 
-            NativeMethods.TerminalRegisterWriteCallback(
-                this.terminal,
-                this.writeCallback);
-            NativeMethods.TerminalRegisterScrollCallback(
-                this.terminal,
-                this.scrollCallback);
+            this.terminalHwnd = hwnd;
+            this.terminal = terminalHandle;
 
-            OnThemeChanged();
-
-            //
-            // Install a subclassing hook so that we can handle some of the
-            // terminal HWND's messages.
-            //
-            this.terminalSubclass = new SubclassCallback(
-                this.terminalHwnd,
-                this,
-                TerminalSubclassWndProc);
-            this.terminalSubclass.UnhandledException += (_, ex)
-                => Application.OnThreadException(ex);
-            this.components.Add(this.terminalSubclass.ToComponent());
-
-            //
-            // Resize terminal so that it fills the entire control.
-            //
-            OnResize(EventArgs.Empty);
-
-            if (NativeMethods.GetFocus() == this.terminalSubclass.WindowHandle)
+            try
             {
-                this.caretBlinkTimer.Start();
+                NativeMethods.TerminalRegisterWriteCallback(
+                    this.terminal,
+                    this.writeCallback);
+                NativeMethods.TerminalRegisterScrollCallback(
+                    this.terminal,
+                    this.scrollCallback);
+
+                OnThemeChanged();
+
+                //
+                // Install a subclassing hook so that we can handle some of the
+                // terminal HWND's messages.
+                //
+                this.terminalSubclass = new SubclassCallback(
+                    this.terminalHwnd,
+                    this,
+                    TerminalSubclassWndProc);
+                this.terminalSubclass.UnhandledException += (_, ex)
+                    => Application.OnThreadException(ex);
+
+                //
+                // Resize terminal so that it fills the entire control.
+                //
+                OnResize(EventArgs.Empty);
+
+                if (NativeMethods.GetFocus() == this.terminalSubclass.WindowHandle)
+                {
+                    this.caretBlinkTimer.Start();
+                }
+                else
+                {
+                    this.caretBlinkTimer.Stop();
+                    NativeMethods.TerminalSetCursorVisible(this.terminal, false);
+                }
             }
-            else
+            catch
             {
-                NativeMethods.TerminalSetCursorVisible(this.terminal, false);
+                DestroyTerminalHandle();
+                throw;
             }
+        }
+
+        private void DestroyTerminalHandle()
+        {
+            this.terminalWindowDestructionBegun = true;
+            this.caretBlinkTimer.Stop();
+
+            var subclass = this.terminalSubclass;
+            var handle = this.terminal;
+
+            this.terminalSubclass = null;
+            this.terminal = null;
+            this.terminalHwnd = IntPtr.Zero;
+            this.ignoreWmCharBecauseOfAccelerator = false;
+            this.currentSubclassedMessage = null;
+
+            subclass?.Dispose();
+            handle?.Dispose();
         }
 
         /// <summary>
@@ -299,31 +351,45 @@ namespace Google.Solutions.Terminal.Controls
         // VT binding.
         //---------------------------------------------------------------------
 
-        /// <summary>
-        /// Receive data to display. The data can contain xterm control 
-        /// characters. 
-        /// </summary>
-        internal void ReceiveOutput(string data)
+        private void InvokeOnUiThread(Action action)
         {
+            if (this.IsDisposed || this.Disposing || !this.IsHandleCreated)
+            {
+                return;
+            }
+
             if (this.InvokeRequired)
             {
                 try
                 {
-                    Invoke(((Action)(() => OnOutputReceived(data))));
+                    Invoke(action);
                 }
-                catch (InvalidAsynchronousStateException) when (this.IsDisposed)
+                catch (Exception e) when (
+                    (e is InvalidAsynchronousStateException ||
+                     e is ObjectDisposedException ||
+                     e is InvalidOperationException) &&
+                    (this.IsDisposed || this.Disposing || !this.IsHandleCreated))
                 {
                     //
-                    // We hit a (unavoidable) race condition where the
-                    // window was being disposed during the call. We can
-                    // just ignore that.
+                    // We hit an unavoidable race condition where the window was
+                    // being disposed or its handle destroyed during the call. We
+                    // can just ignore that.
                     //
                 }
             }
             else
             {
-                OnOutputReceived(data);
+                action();
             }
+        }
+
+        /// <summary>
+        /// Receive data to display. The data can contain xterm control
+        /// characters.
+        /// </summary>
+        internal void ReceiveOutput(string data)
+        {
+            InvokeOnUiThread(() => OnOutputReceived(data));
         }
 
         /// <summary>
@@ -331,25 +397,7 @@ namespace Google.Solutions.Terminal.Controls
         /// </summary>
         internal void ReceiveError(Exception e)
         {
-            if (this.InvokeRequired)
-            {
-                try
-                {
-                    Invoke(((Action)(() => OnDeviceError(e))));
-                }
-                catch (InvalidAsynchronousStateException) when (this.IsDisposed)
-                {
-                    //
-                    // We hit a (unavoidable) race condition where the
-                    // window was being disposed during the call. We can
-                    // just ignore that.
-                    //
-                }
-            }
-            else
-            {
-                OnDeviceError(e);
-            }
+            InvokeOnUiThread(() => OnDeviceError(e));
         }
 
         /// <summary>
@@ -357,25 +405,7 @@ namespace Google.Solutions.Terminal.Controls
         /// </summary>
         internal void ReceiveClose()
         {
-            if (this.InvokeRequired)
-            {
-                try
-                {
-                    Invoke(((Action)(() => OnDeviceClosed())));
-                }
-                catch (InvalidAsynchronousStateException) when (this.IsDisposed)
-                {
-                    //
-                    // We hit a (unavoidable) race condition where the
-                    // window was being disposed during the call. We can
-                    // just ignore that.
-                    //
-                }
-            }
-            else
-            {
-                OnDeviceClosed();
-            }
+            InvokeOnUiThread(OnDeviceClosed);
         }
 
         //---------------------------------------------------------------------
@@ -420,13 +450,46 @@ namespace Google.Solutions.Terminal.Controls
             int viewHeight,
             int bufferSize)
         {
+            if (this.IsDisposed || this.Disposing || this.scrollBar.IsDisposed)
+            {
+                return;
+            }
+
             //
-            // Adjust the scrollbar maximum based on the unseen part, and set the
-            // current position.
+            // In WinForms, the maximum user-reachable scrollbar value is
+            // Maximum - LargeChange + 1, and LargeChange sets the proportional
+            // thumb size. Set LargeChange = viewHeight and Maximum so that
+            // Maximum - LargeChange + 1 == max(0, bufferSize - viewHeight).
+            // Suppress ValueChanged so updating the scrollbar doesn't
+            // re-entrantly call TerminalUserScroll.
             //
-            this.scrollBar.Minimum = 0;
-            this.scrollBar.Maximum = bufferSize - viewHeight;
-            this.scrollBar.Value = viewTop;
+            var largeChange = Math.Max(1, viewHeight);
+            var maxScroll = Math.Max(0, bufferSize - largeChange);
+            var maximum = maxScroll + largeChange - 1;
+            var value = Math.Max(0, Math.Min(viewTop, maxScroll));
+
+            this.isUpdatingScrollBar = true;
+            try
+            {
+                this.scrollBar.Minimum = 0;
+                this.scrollBar.Maximum = maximum;
+                this.scrollBar.LargeChange = largeChange;
+                this.scrollBar.Value = value;
+            }
+            finally
+            {
+                this.isUpdatingScrollBar = false;
+            }
+        }
+
+        protected virtual void OnUserScrolled(int viewTop)
+        {
+            if (this.terminal != null && this.CanUseTerminal)
+            {
+                NativeMethods.TerminalUserScroll(
+                    this.terminal,
+                    viewTop);
+            }
         }
 
         /// <summary>
@@ -466,7 +529,7 @@ namespace Google.Solutions.Terminal.Controls
                 return;
             }
 
-            if (this.IsDisposed)
+            if (this.IsDisposed || this.Disposing)
             {
                 //
                 // It's not safe to touch the control anymore.
@@ -484,11 +547,21 @@ namespace Google.Solutions.Terminal.Controls
 
         protected virtual void OnDeviceError(Exception e)
         {
+            if (this.IsDisposed || this.Disposing)
+            {
+                return;
+            }
+
             this.DeviceError?.Invoke(this, new VirtualTerminalErrorEventArgs(e));
         }
 
         protected virtual void OnDeviceClosed()
         {
+            if (this.IsDisposed || this.Disposing)
+            {
+                return;
+            }
+
             this.DeviceClosed?.Invoke(this, EventArgs.Empty);
         }
 
@@ -533,23 +606,11 @@ namespace Google.Solutions.Terminal.Controls
         // Window events.
         //---------------------------------------------------------------------
 
-        private void OnScrollbarScrolled(object sender, ScrollEventArgs e)
-        {
-            if (this.terminal != null && this.CanUseTerminal)
-            {
-                NativeMethods.TerminalUserScroll(
-                    this.terminal,
-                    e.NewValue);
-            }
-        }
-
         private void OnScrollbarValueChanged(object sender, System.EventArgs e)
         {
-            if (this.terminal != null && this.CanUseTerminal)
+            if (!this.isUpdatingScrollBar)
             {
-                NativeMethods.TerminalUserScroll(
-                    this.terminal,
-                    this.scrollBar.Value);
+                OnUserScrolled(this.scrollBar.Value);
             }
         }
 
@@ -616,43 +677,49 @@ namespace Google.Solutions.Terminal.Controls
 
         protected override void OnResize(EventArgs e)
         {
-            if (this.Width == 0 || this.Height == 0)
-            {
-                //
-                // This happens when the window is being minimized.
-                // We can ignore that.
-                //
-                return;
-            }
+            var terminalWidth = this.Width - SystemInformation.VerticalScrollBarWidth;
+            var terminalHeight = this.Height;
 
             //
-            // Notify terminal so that it can adjust dimensions.
+            // Notify terminal so that it can adjust dimensions, unless the
+            // window is minimized or narrower than the scrollbar.
             //
-            if (this.terminal != null && this.CanUseTerminal)
+            if (terminalWidth > 0 &&
+                terminalHeight > 0 &&
+                this.terminal != null &&
+                this.CanUseTerminal)
             {
-                var scrollbarWidth = SystemInformation.VerticalScrollBarWidth;
-
                 var hr = NativeMethods.TerminalTriggerResize(
                     this.terminal,
-                    (int)this.Width - scrollbarWidth,
-                    (int)this.Height,
+                    terminalWidth,
+                    terminalHeight,
                     out var dimensions);
-                if (hr != 0)
+                if (hr == HRESULT.E_INVALIDARG)
+                {
+                    //
+                    // The control is too small to fit a single character cell
+                    // (or exceeds the terminal's supported bounds). Keep the
+                    // previous dimensions.
+                    //
+                }
+                else if (hr != HRESULT.S_OK)
                 {
                     throw VirtualTerminalException.FromHresult(
                         hr,
                         "Adjusting terminal size failed");
                 }
+                else if (dimensions.X > 0 && dimensions.Y > 0)
+                {
+                    Debug.Assert(dimensions.X <= ushort.MaxValue);
+                    Debug.Assert(dimensions.Y <= ushort.MaxValue);
 
-                Debug.Assert(dimensions.X <= ushort.MaxValue);
-                Debug.Assert(dimensions.Y <= ushort.MaxValue);
+                    this.Dimensions = new PseudoTerminalSize(
+                        (ushort)dimensions.X,
+                        (ushort)dimensions.Y);
 
-                this.Dimensions = new PseudoTerminalSize(
-                    (ushort)dimensions.X,
-                    (ushort)dimensions.Y);
-
-                Debug.Assert(this.Dimensions.Width > 0);
-                Debug.Assert(this.Dimensions.Height > 0);
+                    Debug.Assert(this.Dimensions.Width > 0);
+                    Debug.Assert(this.Dimensions.Height > 0);
+                }
             }
 
             base.OnResize(e);
@@ -660,26 +727,27 @@ namespace Google.Solutions.Terminal.Controls
 
         protected override void DestroyHandle()
         {
-            this.terminalSubclass?.Dispose();
-            this.terminal?.Dispose();
-
-            this.terminal = null;
-
+            DestroyTerminalHandle();
             base.DestroyHandle();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                this.caretBlinkTimer.Dispose();
+                this.components?.Dispose();
+            }
+
+            base.Dispose(disposing);
         }
 
         protected override void OnGotFocus(EventArgs e)
         {
-            if (this.DesignMode)
+            if (this.CanUseTerminal && this.terminalSubclass != null)
             {
-                return;
+                NativeMethods.SetFocus(this.terminalSubclass.WindowHandle);
             }
-
-            Debug.Assert(this.terminalSubclass != null);
-            Debug.Assert(this.terminal != null);
-
-            Debug.Assert(this.terminalSubclass != null);
-            NativeMethods.SetFocus(this.terminalSubclass!.WindowHandle);
 
             base.OnGotFocus(e);
         }
@@ -830,6 +898,13 @@ namespace Google.Solutions.Terminal.Controls
                 }
             }
 
+            int MaxScrollPosition()
+            {
+                return Math.Max(
+                    this.scrollBar.Minimum,
+                    this.scrollBar.Maximum - this.scrollBar.LargeChange + 1);
+            }
+
             /// <summary>
             /// Scroll the terminal up or down by a certain number of lines.
             /// </summary>
@@ -851,7 +926,7 @@ namespace Google.Solutions.Terminal.Controls
                     // Scrolling down.
                     //
                     this.scrollBar.Value = Math.Min(
-                        this.scrollBar.Maximum,
+                        MaxScrollPosition(),
                         currentValue - linesDelta);
                 }
             }
@@ -922,7 +997,7 @@ namespace Google.Solutions.Terminal.Controls
                         var keyParams = new WmKeyUpDownParams(m);
 
                         NativeMethods.TerminalSetCursorVisible(terminalHandle, true);
-                        this.caretBlinkTimer.Start();
+                        this.caretBlinkTimer.Restart();
 
                         if (IsAcceleratorForCopyingCurrentSelection((Keys)keyParams.VirtualKey) &&
                             NativeMethods.TerminalIsSelectionActive(terminalHandle))
@@ -979,7 +1054,7 @@ namespace Google.Solutions.Terminal.Controls
                         }
                         else if (IsAcceleratorForScrollingToBottom((Keys)keyParams.VirtualKey))
                         {
-                            this.scrollBar.Value = this.scrollBar.Maximum;
+                            this.scrollBar.Value = MaxScrollPosition();
                         }
                         else if (IsAcceleratorForScrollingUpOnePage((Keys)keyParams.VirtualKey))
                         {
@@ -1145,6 +1220,16 @@ namespace Google.Solutions.Terminal.Controls
             get => this.terminal != null;
         }
 
+        internal IntPtr TerminalWindowHandle
+        {
+            get => this.terminalSubclass?.WindowHandle ?? IntPtr.Zero;
+        }
+
+        internal CaretBlinkTimer BlinkTimer
+        {
+            get => this.caretBlinkTimer;
+        }
+
         internal void SimulateKey(Keys keyCode)
         {
             Debug.Assert(!this.InvokeRequired, "Must be called on GUI thread");
@@ -1166,6 +1251,70 @@ namespace Google.Solutions.Terminal.Controls
         {
             Debug.Assert(!this.InvokeRequired, "Must be called on GUI thread");
             OnUserInput(data);
+        }
+
+        //---------------------------------------------------------------------
+        // Caret blink timer.
+        //---------------------------------------------------------------------
+
+        internal sealed class CaretBlinkTimer : IDisposable
+        {
+            private readonly Timer? timer;
+
+            public bool IsEnabled
+            {
+                get => this.timer != null && this.timer.Enabled;
+            }
+
+            public int Interval
+            {
+                get => this.timer?.Interval ?? 0;
+            }
+
+            public CaretBlinkTimer(uint blinkTime, Action onBlink)
+            {
+                onBlink.ExpectNotNull(nameof(onBlink));
+
+                if (blinkTime == 0 || blinkTime == uint.MaxValue)
+                {
+                    //
+                    // Caret does not blink (or querying the system setting failed).
+                    //
+                    this.timer = null;
+                }
+                else
+                {
+                    this.timer = new Timer()
+                    {
+                        Interval = (int)Math.Min(blinkTime, (uint)int.MaxValue)
+                    };
+                    this.timer.Tick += (_, __) => onBlink();
+                }
+            }
+
+            public void Start()
+            {
+                this.timer?.Start();
+            }
+
+            public void Stop()
+            {
+                this.timer?.Stop();
+            }
+
+            public void Restart()
+            {
+                if (this.timer != null)
+                {
+                    this.timer.Stop();
+                    this.timer.Start();
+                }
+            }
+
+            public void Dispose()
+            {
+                this.timer?.Dispose();
+            }
         }
     }
 }

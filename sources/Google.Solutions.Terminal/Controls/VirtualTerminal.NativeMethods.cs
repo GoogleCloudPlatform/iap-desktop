@@ -172,7 +172,7 @@ namespace Google.Solutions.Terminal.Controls
                 ushort vkey,
                 ushort scanCode,
                 ushort flags,
-                bool keyDown);
+                [MarshalAs(UnmanagedType.I1)] bool keyDown);
 
             [DllImport(TerminalCore, CharSet = CharSet.Unicode, CallingConvention = CallingConvention.StdCall)]
             public static extern void TerminalSendCharEvent(
@@ -260,7 +260,8 @@ namespace Google.Solutions.Terminal.Controls
 
             [DllImport(TerminalCore, CallingConvention = CallingConvention.StdCall)]
             public static extern void TerminalSetCursorVisible(
-                TerminalSafeHandle terminal, bool visible);
+                TerminalSafeHandle terminal,
+                [MarshalAs(UnmanagedType.I1)] bool visible);
 
             //---------------------------------------------------------------------
             // Focus.
