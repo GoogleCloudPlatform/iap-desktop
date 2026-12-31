@@ -21,6 +21,7 @@
 
 using Google.Solutions.Platform.IO;
 using Google.Solutions.Terminal.Controls;
+using Google.Solutions.Testing.Apis;
 using Moq;
 using NUnit.Framework;
 using System;
@@ -91,7 +92,7 @@ namespace Google.Solutions.Terminal.Test.Controls
                 Times.Never);
         }
 
-        [Test]
+        [WindowsFormsTest]
         public void OnTerminalUserInput_WhenDeviceFails_ThenRaisesEvent()
         {
             var device = new Mock<IPseudoTerminal>();
@@ -101,11 +102,11 @@ namespace Google.Solutions.Terminal.Test.Controls
                     It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new ArgumentException("mock"));
 
-            using (var virtualTerminal = new VirtualTerminal()
+            using (var virtualTerminal = new VirtualTerminal())
             {
-                Device = device.Object,
-            })
-            {
+                _ = virtualTerminal.Handle;
+                virtualTerminal.Device = device.Object;
+
                 Exception? exception = null;
                 virtualTerminal.DeviceError += (_, args) => exception = args.Exception;
 
@@ -158,7 +159,7 @@ namespace Google.Solutions.Terminal.Test.Controls
                 Times.Never);
         }
 
-        [Test]
+        [WindowsFormsTest]
         public void OnTerminalDimensionsChanged_WhenDeviceResizeFails_ThenRaisesEvent()
         {
             var device = new Mock<IPseudoTerminal>();
@@ -168,11 +169,11 @@ namespace Google.Solutions.Terminal.Test.Controls
                     It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new ArgumentException("mock"));
 
-            using (var virtualTerminal = new VirtualTerminal()
+            using (var virtualTerminal = new VirtualTerminal())
             {
-                Device = device.Object,
-            })
-            {
+                _ = virtualTerminal.Handle;
+                virtualTerminal.Device = device.Object;
+
                 Exception? exception = null;
                 virtualTerminal.DeviceError += (_, args) => exception = args.Exception;
 
@@ -187,15 +188,15 @@ namespace Google.Solutions.Terminal.Test.Controls
         // OnDeviceError.
         //---------------------------------------------------------------------
 
-        [Test]
+        [WindowsFormsTest]
         public void OnDeviceError_RaisesEvent()
         {
             var device = new Mock<IPseudoTerminal>();
-            using (var virtualTerminal = new VirtualTerminal()
+            using (var virtualTerminal = new VirtualTerminal())
             {
-                Device = device.Object,
-            })
-            {
+                _ = virtualTerminal.Handle;
+                virtualTerminal.Device = device.Object;
+
                 Exception? exception = null;
                 virtualTerminal.DeviceError += (_, args) => exception = args.Exception;
 
@@ -212,15 +213,15 @@ namespace Google.Solutions.Terminal.Test.Controls
         // OnDeviceDisconnected.
         //---------------------------------------------------------------------
 
-        [Test]
+        [WindowsFormsTest]
         public void OnDeviceDisconnected_ClosesDevice()
         {
             var device = new Mock<IPseudoTerminal>();
-            using (var virtualTerminal = new VirtualTerminal()
+            using (var virtualTerminal = new VirtualTerminal())
             {
-                Device = device.Object,
-            })
-            {
+                _ = virtualTerminal.Handle;
+                virtualTerminal.Device = device.Object;
+
                 var deviceClosedEventRaised = false;
                 virtualTerminal.DeviceClosed += (_, args) => deviceClosedEventRaised = true;
 
@@ -234,15 +235,15 @@ namespace Google.Solutions.Terminal.Test.Controls
         // OnDeviceOutput.
         //---------------------------------------------------------------------
 
-        [Test]
+        [WindowsFormsTest]
         public void OnDeviceOutput_RaisesEvent()
         {
             var device = new Mock<IPseudoTerminal>();
-            using (var virtualTerminal = new VirtualTerminal()
+            using (var virtualTerminal = new VirtualTerminal())
             {
-                Device = device.Object,
-            })
-            {
+                _ = virtualTerminal.Handle;
+                virtualTerminal.Device = device.Object;
+
                 var data = string.Empty;
                 virtualTerminal.Output += (_, args) => data += args.Data;
 
